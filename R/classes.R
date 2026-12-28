@@ -188,7 +188,7 @@ Fortran := new_class(
     writes_to_dest = prop_bool,
     # A scalar expression broadcast to the dimensions in @value.
     scalar_fill = prop_bool,
-    # Scalar form of a singleton triplet when dropping its axis.
+    # Scalar form of a singleton section or vector subscript.
     scalar_index = prop_optional_string,
 
     r = new_property(

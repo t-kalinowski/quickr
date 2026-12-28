@@ -9,6 +9,15 @@ test_that("rep.int works in subset indexing", {
   expect_quick_identical(f, list(as.double(1:10)))
 })
 
+test_that("rep.int with one index preserves a matrix row", {
+  fn <- function(x, i) {
+    declare(type(x = double(NA, NA)), type(i = integer(1)))
+    x[rep.int(i, 1L), 1:2, drop = FALSE]
+  }
+
+  expect_quick_identical(fn, list(matrix(as.double(1:6), 3, 2), 2L))
+})
+
 test_that("rep.int is not silently supported outside subset indexing", {
   # Regression: a rep.int() handler intended for subscripts must not change
   # program semantics when called as a general value constructor.

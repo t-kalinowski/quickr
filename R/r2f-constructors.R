@@ -272,7 +272,11 @@ r2f_handlers[["rep.int"]] <- function(args, scope, ..., hoist = NULL) {
 
   i <- scope_unique_var(scope, "integer")
   out_val <- Variable("integer", list(len_expr))
-  Fortran(glue("[({x}, {i}=1, int({times}, kind=c_int))]"), out_val)
+  out <- Fortran(glue("[({x}, {i}=1, int({times}, kind=c_int))]"), out_val)
+  if (passes_as_scalar(out_val)) {
+    out@scalar_index <- as.character(x)
+  }
+  out
 }
 
 
