@@ -1,12 +1,6 @@
 # Recursive R-to-Fortran translation. Handlers return a Fortran expression
 # or statement and record work that must precede it in the statement hoist.
 
-logical_as_int_symbol <- function(var) {
-  inherits(var, Variable) &&
-    identical(var@mode, "logical") &&
-    logical_as_int(var)
-}
-
 r2f <- function(
   e,
   scope = NULL,
@@ -113,7 +107,7 @@ lower_symbol <- function(e, scope, hoist) {
 
   code <- var@name %||% name
   # Logical inputs use integer storage at the C boundary.
-  if (logical_as_int_symbol(var)) {
+  if (logical_as_int(var)) {
     return(Fortran(paste0("(", code, "/=0)"), var, logical_booleanized = TRUE))
   }
   Fortran(code, var)

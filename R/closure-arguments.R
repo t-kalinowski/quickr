@@ -221,20 +221,15 @@ closure_formal_vars <- function(args_f, formal_names) {
   formal_vars <- imap(args_f, function(f, nm) {
     fortran_name <- fortran_by_r[[nm]]
     if (is.null(f)) {
-      v <- Variable(name = fortran_name, r_name = nm)
-    } else {
-      stopifnot(inherits(f, Fortran), inherits(f@value, Variable))
-      v <- Variable(
-        mode = f@value@mode,
-        dims = f@value@dims,
-        name = fortran_name,
-        r_name = nm
-      )
-      if (logical_as_int_symbol(f@value)) {
-        v@logical_as_int <- TRUE
-      }
+      return(Variable(name = fortran_name, r_name = nm))
     }
-    v
+    stopifnot(inherits(f, Fortran), inherits(f@value, Variable))
+    Variable(
+      mode = f@value@mode,
+      dims = f@value@dims,
+      name = fortran_name,
+      r_name = nm
+    )
   })
   names(formal_vars) <- formal_names
   formal_vars
@@ -514,6 +509,13 @@ match_closure_call_args <- function(
         as.character(expr),
         args_scopes[[nm]]
       )
+      # Pass the binding itself. The callee converts its integer storage
+      # to a logical on read. A computed logical stays a LOGICAL expression.
+      var <- args_f[[nm]]@value
+      if (logical_as_int(var)) {
+        args_f[[nm]] <- Fortran(var@name, var)
+        formal_vars[[nm]]@logical_as_int <- TRUE
+      }
     }
   }
 

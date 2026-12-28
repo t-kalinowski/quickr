@@ -1,5 +1,9 @@
 # quickr (development version)
 
+- Passing a logical input to a local closure now works for both required
+  and optional arguments. Previously the generated call could pass a
+  Fortran logical value to a procedure expecting an integer.
+
 - The C wrapper now distinguishes R bindings such as `sample.len.` and
   `result.dim.1.` from generated array sizes. These names could previously
   cause native compilation to fail.
