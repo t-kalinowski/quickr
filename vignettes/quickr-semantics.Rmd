@@ -160,6 +160,10 @@ Use dimensions determined by unchanged inputs or constants. Body-dependent
 sizes and mutation of variables used in size expressions are not generally
 tracked safely.
 
+A scalar argument can supply an output length even when its name resembles
+a generated size. For example, with `type(sample.len. = integer(1))`,
+`numeric(sample.len.)` uses the value of `sample.len.` as the length.
+
 For elementwise operations (arithmetic, comparisons, `&`, `|`),
 "compatible" means:
 
