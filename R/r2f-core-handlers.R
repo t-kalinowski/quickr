@@ -59,7 +59,7 @@ r2f_handlers[["stop"]] <- function(args, scope = NULL, ...) {
     msg <- args[[1L]]
   }
 
-  mark_scope_uses_errors(scope)
+  scope_mark_uses_errors(scope)
   Fortran(str_flatten_lines(quickr_error_fortran_lines(msg, scope = scope)))
 }
 

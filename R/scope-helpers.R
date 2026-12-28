@@ -49,15 +49,6 @@ scope_vars <- function(scope) {
   keep(vars, inherits, what = Variable)
 }
 
-scope_uses_rng <- function(scope) {
-  isTRUE(scope_get(scope, "uses_rng", FALSE))
-}
-
-scope_mark_uses_rng <- function(scope) {
-  scope_set(scope_root(scope), "uses_rng", TRUE)
-  invisible(TRUE)
-}
-
 scope_variable_binding <- function(name, scope) {
   crossed_formals <- FALSE
   while (!exists(name, scope, inherits = FALSE)) {
@@ -94,37 +85,6 @@ scope_fortran_binding <- function(name, scope) {
     scope <- scope_state(scope)$fortran_parent
   }
   NULL
-}
-
-# Record binding identities, since separate procedures can reuse Fortran names.
-# Callers also merge their compiled callees' write summaries into their scopes.
-scope_mark_host_write <- function(scope, binding) {
-  while (inherits(scope, "quickr_scope")) {
-    writes <- scope_get(scope, "host_writes", list())
-    if (!any(vapply(writes, identical, logical(1L), binding))) {
-      scope_set(scope, "host_writes", c(writes, list(binding)))
-    }
-    scope <- parent.env(scope)
-  }
-  invisible()
-}
-
-scope_uses_errors_flag <- function(scope) {
-  isTRUE(scope_get(scope, "uses_errors", FALSE))
-}
-
-scope_mark_uses_errors_flag <- function(scope) {
-  scope_set(scope, "uses_errors", TRUE)
-  invisible(TRUE)
-}
-
-scope_uses_openmp_flag <- function(scope) {
-  isTRUE(scope_get(scope, "uses_openmp", FALSE))
-}
-
-scope_mark_uses_openmp_flag <- function(scope) {
-  scope_set(scope, "uses_openmp", TRUE)
-  invisible(TRUE)
 }
 
 # Generated closures are sibling procedures in the root subroutine. Their
@@ -200,11 +160,4 @@ scope_read_variable <- function(name, scope, var = get0(name, scope)) {
     owner <- parent.env(owner)
   }
   var
-}
-
-scope_add_internal_proc <- function(scope, proc) {
-  stopifnot(is.list(proc), is_string(proc$name), is_string(proc$code))
-  root <- scope_state(scope_root(scope))
-  root$internal_procs[[proc$name]] <- proc
-  invisible(proc)
 }

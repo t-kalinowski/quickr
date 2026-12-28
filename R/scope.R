@@ -74,10 +74,14 @@ new_scope <- function(
   state$kind <- kind
   state$return_names <- return_names
   state$forbid_superassign <- forbid_superassign
+  state$host_writes <- list()
+  state$uses_errors <- FALSE
   if (kind == "subroutine") {
     state$root <- scope
     state$internal_procs <- list()
     state$proc_index <- 0L
+    state$uses_rng <- FALSE
+    state$uses_openmp <- FALSE
   } else {
     state$root <- scope_root(parent)
   }

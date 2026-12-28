@@ -108,6 +108,7 @@ compile_for_body <- function(
   ...,
   parallel,
   private = NULL,
+  private_binding = NULL,
   loop_var
 ) {
   if (!is.null(parallel)) {
@@ -128,21 +129,28 @@ compile_for_body <- function(
 
     previous_openmp <- enter_openmp_scope(scope)
     on.exit(exit_openmp_scope(scope, previous_openmp), add = TRUE)
+  }
+  state <- scope_state(scope)
+  before <- length(state$host_writes)
+  compiled_body <- compile_statement(body, scope, ...)
+  writes <- utils::tail(state$host_writes, length(state$host_writes) - before)
 
-    # Earlier serial closure calls must neither trigger this check nor hide
-    # a repeated write when the same closure is called inside the region.
-    prior_writes <- scope_get(scope, "host_writes", list())
-    scope_set(scope, "host_writes", list())
-    on.exit(
-      {
-        for (binding in prior_writes) {
-          scope_mark_host_write(scope, binding)
-        }
-      },
-      add = TRUE
+  if (
+    !is.null(private_binding) &&
+      any(vapply(
+        writes,
+        identical,
+        logical(1L),
+        private_binding
+      ))
+  ) {
+    # A generated closure accesses the host binding, outside the private copy.
+    stop(
+      "local closures cannot modify a private for-loop variable: ",
+      loop_var,
+      call. = FALSE
     )
   }
-  compiled_body <- compile_statement(body, scope, ...)
 
   if (!is.null(parallel)) {
     check_openmp_accumulators(
@@ -150,7 +158,7 @@ compile_for_body <- function(
       scalars,
       private = c(private, openmp_private_vars(scope))
     )
-    check_openmp_captured_writes(scope_get(scope, "host_writes", list()))
+    check_openmp_captured_writes(writes)
   }
 
   directives <- openmp_directives(
@@ -158,7 +166,7 @@ compile_for_body <- function(
     private = c(private, openmp_private_vars(scope))
   )
   if (!is.null(parallel)) {
-    mark_openmp_used(scope)
+    scope_mark_uses_openmp(scope)
   }
   error_check_after <- if (!is.null(parallel)) {
     quickr_error_return_if_set(
@@ -318,44 +326,14 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
   private_binding <- if (is.null(parallel) && scope_in_openmp(scope)) {
     scope_variable_binding(var, scope)
   }
-  if (!is.null(private_binding)) {
-    # Collect this body's effects separately: an earlier closure call that
-    # wrote the same binding does not make this loop unsafe.
-    prior_writes <- scope_get(scope, "host_writes", list())
-    scope_set(scope, "host_writes", list())
-    on.exit(
-      {
-        for (binding in prior_writes) {
-          scope_mark_host_write(scope, binding)
-        }
-      },
-      add = TRUE
-    )
-  }
   compiled <- compile_for_body(
     body,
     scope,
     ...,
     parallel = parallel,
+    private_binding = private_binding,
     loop_var = var
   )
-  if (
-    !is.null(private_binding) &&
-      any(vapply(
-        scope_get(scope, "host_writes", list()),
-        identical,
-        logical(1L),
-        private_binding
-      ))
-  ) {
-    # A generated closure accesses the host binding rather than OpenMP's
-    # private copy. The former DO-variable lowering rejected these writes.
-    stop(
-      "local closures cannot modify a private for-loop variable: ",
-      var,
-      call. = FALSE
-    )
-  }
   loop_body <- if (is.null(parallel)) {
     str_flatten_lines(glue("{var_name} = {index@name}"), compiled$body)
   } else {

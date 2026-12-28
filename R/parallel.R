@@ -1,12 +1,5 @@
 # Parallel/OpenMP helpers for quickr declarations and codegen.
 
-mark_openmp_used <- function(scope) {
-  stopifnot(inherits(scope, "quickr_scope"))
-  root <- scope_root(scope)
-  scope_mark_uses_openmp_flag(root)
-  invisible(root)
-}
-
 scope_openmp_depth <- function(scope) {
   if (!inherits(scope, "quickr_scope")) {
     return(0L)
