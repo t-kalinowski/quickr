@@ -69,14 +69,14 @@ compile_internal_subroutine <- function(
 
   stmts <- closure_statements(closure_obj@fun)
   check_optional_initialization(stmts, optional_args)
-  args <- bind_closure_formals(
+  inits <- bind_closure_formals(
     formal_vars,
     optional_args,
     formal_scope,
     proc_scope
   )
   result <- lower_closure_body(stmts, proc_scope, res_var, allow_void_return)
-  finalize_optional_arguments(args$locals, formal_scope, proc_scope)
+  finalize_optional_arguments(optional_args, formal_scope, proc_scope)
 
   res_name <- if (!is.null(result$var)) result$var@name
   decls <- closure_declarations(
@@ -85,7 +85,7 @@ compile_internal_subroutine <- function(
     optional_args,
     res_name
   )
-  body <- str_flatten_lines(args$inits, result$code)
+  body <- str_flatten_lines(inits, result$code)
   list(
     name = proc_name,
     code = emit_internal_subroutine(proc_name, decls, body),
@@ -123,7 +123,6 @@ bind_closure_formals <- function(
     identical(names(formal_vars) %||% character(), formal_names),
     all(optional_args %in% formal_names)
   )
-  optional_locals <- list()
   optional_inits <- character()
   for (nm in formal_names) {
     var <- formal_vars[[nm]]
@@ -156,7 +155,6 @@ bind_closure_formals <- function(
       }
       local_var@optional_dummy <- fortran_name
       proc_scope[[nm]] <- local_var
-      optional_locals[[nm]] <- local_var
       optional_inits <- c(
         optional_inits,
         glue(
@@ -165,7 +163,7 @@ bind_closure_formals <- function(
       )
     }
   }
-  list(locals = optional_locals, inits = optional_inits)
+  optional_inits
 }
 
 check_optional_initialization <- function(stmts, optional_args) {
@@ -317,17 +315,31 @@ check_closure_result <- function(expr, res_var, hoist, proc_scope) {
   }
 }
 
-# Optional dummies and their local copies must agree after body inference.
+# A supplied argument gives both the dummy and its local copy a type at
+# binding time. Only an omitted argument needs a type from the body.
 finalize_optional_arguments <- function(
-  optional_locals,
+  optional_args,
   formal_scope,
   proc_scope
 ) {
-  for (nm in names(optional_locals)) {
-    inherited <- optional_locals[[nm]]
-    if (!is.null(inherited@mode) && !passes_as_scalar(inherited)) {
+  for (nm in optional_args) {
+    dummy <- formal_scope[[nm]]
+    if (is.null(dummy@mode)) {
+      local <- proc_scope[[nm]]
+      if (is.null(local@mode)) {
+        stop(
+          "optional argument `",
+          nm,
+          "` type could not be inferred; provide a typed value or assign a typed default",
+          call. = FALSE
+        )
+      }
+      dummy@mode <- local@mode
+      dummy@dims <- local@dims
+      formal_scope[[nm]] <- dummy
+    } else if (!passes_as_scalar(dummy)) {
       visible <- map_chr(scope_procedure_vars(proc_scope), \(var) var@name)
-      dims <- resolve_storage_dims(inherited@dims, visible)
+      dims <- resolve_storage_dims(dummy@dims, visible)
       symbols <- unique(unlist(lapply(dims, dimension_symbols)))
       shadowed <- symbols[vapply(
         symbols,
@@ -352,26 +364,6 @@ finalize_optional_arguments <- function(
         )
       }
     }
-    dummy_var <- formal_scope[[nm]]
-    local_var <- proc_scope[[nm]]
-    if (is.null(local_var@mode) && !is.null(dummy_var@mode)) {
-      local_var@mode <- dummy_var@mode
-      local_var@dims <- dummy_var@dims
-    }
-    if (is.null(dummy_var@mode) && !is.null(local_var@mode)) {
-      dummy_var@mode <- local_var@mode
-      dummy_var@dims <- local_var@dims
-    }
-    if (is.null(dummy_var@mode) || is.null(local_var@mode)) {
-      stop(
-        "optional argument `",
-        nm,
-        "` type could not be inferred; provide a typed value or assign a typed default",
-        call. = FALSE
-      )
-    }
-    formal_scope[[nm]] <- dummy_var
-    proc_scope[[nm]] <- local_var
   }
 }
 
