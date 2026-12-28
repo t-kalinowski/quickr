@@ -175,7 +175,8 @@ subroutine_size_names <- function(args, inputs) {
   setdiff(sizes %||% character(), c(inputs, formals))
 }
 
-subroutine_manifest <- function(scope, returns, include_errors) {
+subroutine_manifest <- function(scope, returns) {
+  include_errors <- scope_uses_errors(scope)
   inputs <- names(formals(scope_closure(scope)))
   outputs <- unname(returns)
   bindings <- scope_vars(scope)

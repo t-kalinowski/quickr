@@ -16,7 +16,6 @@ make_c_bridge <- function(
   args <- fsub@arguments
   closure_arg_names <- names(formals(fsub@closure)) %||% character()
   closure_arg_vars <- args[closure_arg_names]
-  # first unpack all the input vars into named C variables (including sizes and pointer)
   arg_defs <- lapply(
     closure_arg_vars,
     closure_arg_c_defs,
@@ -24,9 +23,7 @@ make_c_bridge <- function(
   ) |>
     rbind("")
 
-  ## TODO, might still need to define a length size for vars where rank>1, if in checks.
-
-  # now do all size checks.
+  # Unpack every input before checking shapes that refer to later arguments.
   size_checks <- unlist(
     lapply(
       closure_arg_vars,
@@ -49,73 +46,35 @@ make_c_bridge <- function(
     }
   }
 
-  c_body <- c(arg_defs, size_checks, return_defs)
-
-  if (uses_errors) {
-    append(c_body) <- c(
-      "",
-      glue("char {quickr_error_msg_name()}[{quickr_error_msg_len()}];"),
-      glue("{quickr_error_msg_name()}[0] = '\\0';"),
-      ""
-    )
-  }
-
   interface <- c_subroutine_interface(fsub)
-  append(c_body) <- c(
+  c_body <- str_flatten_lines(
+    arg_defs,
+    size_checks,
+    return_defs,
+    if (uses_errors) {
+      c(
+        "",
+        glue("char {quickr_error_msg_name()}[{quickr_error_msg_len()}];"),
+        glue("{quickr_error_msg_name()}[0] = '\\0';"),
+        ""
+      )
+    },
     "",
     if (uses_rng) "GetRNGstate();",
     glue("{fsub@name}({interface$arguments});"),
     if (uses_rng) "PutRNGstate();",
-    if (uses_errors) glue("if ({quickr_error_msg_name()}[0] != '\\0') {{"),
     if (uses_errors) {
-      indent(glue(
-        "Rf_error(\"%s\", {quickr_error_msg_name()});"
-      ))
-    },
-    if (uses_errors) "}",
-    ""
-  )
-  return_names <- fsub@return_names
-  result_vars <- args[unname(return_names)]
-  if (!fsub@returns_list) {
-    return_var_c_name <- result_vars[[1L]]@name
-    if (n_protected > 0) {
-      append(c_body) <- glue("UNPROTECT({n_protected});")
-    }
-    append(c_body) <- glue("return {return_var_c_name};")
-  } else {
-    return_var_c_names <- unname(map_chr(result_vars, \(var) var@name))
-    provided_names <- names(return_names)
-
-    append(c_body) <- c(
-      glue(
-        "SEXP _ans = PROTECT(Rf_allocVector(VECSXP, {length(return_names)}));"
-      ),
-      imap(return_var_c_names, function(nm, i) {
-        glue("SET_VECTOR_ELT(_ans, {i-1}, {nm});")
-      })
-    )
-
-    if (any(nzchar(provided_names))) {
-      append(c_body) <- c(
-        glue(
-          "SEXP _names = PROTECT(Rf_allocVector(STRSXP, {length(return_names)}));"
-        ),
-        imap(provided_names, function(nm, i) {
-          glue('SET_STRING_ELT(_names, {i-1}, Rf_mkChar("{nm}"));')
-        }),
-        "Rf_setAttrib(_ans, R_NamesSymbol, _names);"
+      c(
+        glue("if ({quickr_error_msg_name()}[0] != '\\0') {{"),
+        indent(glue('Rf_error("%s", {quickr_error_msg_name()});')),
+        "}"
       )
-      append(c_body) <- glue("UNPROTECT({n_protected + 2});")
-    } else {
-      append(c_body) <- glue("UNPROTECT({n_protected + 1});")
-    }
+    },
+    "",
+    emit_c_result(fsub, n_protected)
+  )
 
-    append(c_body) <- "return _ans;"
-  }
-
-  needs_rmath <- any(grepl("R_pow(", c_body, fixed = TRUE))
-  c_body <- as_glue(str_flatten_lines(c_body))
+  needs_rmath <- grepl("R_pow(", c_body, fixed = TRUE)
 
   c_func_def <- glue(
     "{if (static) 'static ' else ''}SEXP {fsub@name}_(SEXP _args) {c_block(c_body)}"
@@ -139,6 +98,38 @@ make_c_bridge <- function(
   )))
 }
 
+
+emit_c_result <- function(fsub, n_protected) {
+  returns <- fsub@return_names
+  vars <- fsub@arguments[unname(returns)]
+  if (!fsub@returns_list) {
+    return(c(
+      if (n_protected > 0L) glue("UNPROTECT({n_protected});"),
+      glue("return {vars[[1L]]@name};")
+    ))
+  }
+
+  labels <- names(returns)
+  has_names <- any(nzchar(labels))
+  count <- length(returns)
+  str_flatten_lines(
+    glue("SEXP _ans = PROTECT(Rf_allocVector(VECSXP, {count}));"),
+    imap(unname(vars), function(var, i) {
+      glue("SET_VECTOR_ELT(_ans, {i-1}, {var@name});")
+    }),
+    if (has_names) {
+      c(
+        glue("SEXP _names = PROTECT(Rf_allocVector(STRSXP, {count}));"),
+        imap(labels, function(label, i) {
+          glue('SET_STRING_ELT(_names, {i-1}, Rf_mkChar("{label}"));')
+        }),
+        "Rf_setAttrib(_ans, R_NamesSymbol, _names);"
+      )
+    },
+    glue("UNPROTECT({n_protected + 1L + has_names});"),
+    "return _ans;"
+  )
+}
 
 closure_arg_c_defs <- function(var, strict = TRUE) {
   name <- var@name
