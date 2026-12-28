@@ -406,7 +406,12 @@ seq_like_r2f <- function(
     }
   }
 
-  Fortran(fr, val)
+  out <- Fortran(fr, val)
+  if (context == "[" && passes_as_scalar(val)) {
+    # Reuse the lowered bound. Translating it again could repeat a call.
+    out@scalar_index <- as.character(cast_subscript_to_integer(from))
+  }
+  out
 }
 
 # Validate an x[a:b] / x[seq(a, b, by)] index range where doing so has no

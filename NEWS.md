@@ -13,9 +13,9 @@
   array and other arguments that share it. Replacement also compiles when
   the modified array is not returned.
 
-- Matrix and array slices such as `x[lo:hi, , drop = FALSE]` now compile
-  and keep all columns, even for a single row. With `drop = TRUE`, an
-  omitted subscript on a known singleton axis now drops that axis.
+- Matrix and array slices such as `x[lo:hi, , drop = FALSE]` and
+  `x[i, , drop = FALSE]` now compile and retain all dimensions. With
+  `drop = TRUE`, quickr drops omitted axes known to have length one.
 
 - Elementwise operations now accept equally shaped empty arrays and scalar
   operations on empty arrays. Vector-matrix operations also accept empty rows

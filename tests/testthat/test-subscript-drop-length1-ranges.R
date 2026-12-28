@@ -20,6 +20,31 @@ test_that("drop = FALSE keeps omitted axes when slicing a matrix", {
   )
 })
 
+test_that("drop = FALSE keeps a row selected by a scalar argument", {
+  fn <- function(x, i) {
+    declare(type(x = double(NA, NA)), type(i = integer(1)))
+    x[i, , drop = FALSE]
+  }
+
+  expect_quick_identical(fn, list(matrix(as.double(1:6), 3, 2), 2L))
+  expect_translation_snapshots(fn)
+})
+
+test_that("drop = FALSE leaves vector indexing unchanged", {
+  fn <- function(x, i) {
+    declare(type(x = integer(NA)), type(i = integer(1)))
+    x[i, drop = FALSE]
+  }
+
+  expect_quick_identical(fn, list(1:3, 2L))
+
+  whole <- function(x) {
+    declare(type(x = integer(1)))
+    x[, drop = FALSE]
+  }
+  expect_quick_identical(whole, 1L)
+})
+
 test_that("drop = TRUE drops only omitted axes known to be singletons", {
   fn <- function(x) {
     declare(type(x = double(NA, 1)))
