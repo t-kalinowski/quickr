@@ -495,3 +495,93 @@
         return out;
       }
 
+# C arguments distinguish R bindings from generated sizes
+
+    Code
+      fn
+    Output
+      function(sample.len.) {
+          declare(type(sample.len. = integer(1)))
+          result.dim.1. <- numeric(sample.len.)
+          result.dim.1.
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(sample_len_, result_dim_1_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_double, c_int, c_null_char
+        implicit none
+      
+        ! manifest start
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
+        ! args
+        integer(c_int), intent(in) :: sample_len_
+        real(c_double), intent(out) :: result_dim_1_(sample_len_)
+        ! manifest end
+      
+      
+        if (sample_len_ < 0) then
+          call quickr_set_error_msg("invalid 'length' argument")
+          return
+        end if
+        result_dim_1_ = 0.0_c_double
+      
+        contains
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const int* const sample_len___,
+        double* const result_dim_1___,
+        char* quickr_err_msg);
+      
+      SEXP fn_(SEXP _args) {
+        // sample_len_
+        _args = CDR(_args);
+        SEXP sample_len_ = CAR(_args);
+        if (TYPEOF(sample_len_) != INTSXP) {
+          Rf_error("typeof(sample_len_) must be 'integer', not '%s'", Rf_type2char(TYPEOF(sample_len_)));
+        }
+        const int* const sample_len___ = INTEGER(sample_len_);
+        const R_xlen_t sample_len___len_ = Rf_xlength(sample_len_);
+        
+        if (sample_len___len_ != 1)
+          Rf_error("length(sample_len_) must be 1, not %0.f",
+                    (double)sample_len___len_);
+        const int _as_int_sample_len_ = Rf_asInteger(sample_len_);
+        const R_xlen_t result_dim_1___len_ = _as_int_sample_len_;
+        SEXP result_dim_1_ = PROTECT(Rf_allocVector(REALSXP, result_dim_1___len_));
+        double* result_dim_1___ = REAL(result_dim_1_);
+        
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
+        fn(sample_len___, result_dim_1___, quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
+        
+        UNPROTECT(1);
+        return result_dim_1_;
+      }
+
