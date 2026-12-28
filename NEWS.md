@@ -1,5 +1,9 @@
 # quickr (development version)
 
+- The C wrapper now distinguishes R bindings such as `sample.len.` and
+  `result.dim.1.` from generated array sizes. These names could previously
+  cause native compilation to fail.
+
 - A local closure can now supply both a local logical value and a returned
   logical value, including through `sapply()`. Previously one call could
   change the Fortran argument type expected by another. Generated procedure

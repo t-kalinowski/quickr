@@ -93,3 +93,13 @@ test_that("C snapshots preserve floating operands in size expressions", {
   )
   expect_quick_identical(fn, -2.5, 2.5, 0)
 })
+
+test_that("C arguments distinguish R bindings from generated sizes", {
+  fn <- function(sample.len.) {
+    declare(type(sample.len. = integer(1)))
+    result.dim.1. <- numeric(sample.len.)
+    result.dim.1.
+  }
+  expect_quick_identical(fn, 0L, 3L)
+  expect_translation_snapshots(fn)
+})
