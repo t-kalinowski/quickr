@@ -116,6 +116,22 @@ test_that("optional NULL defaults must be initialized before use", {
     "optional argument\\(s\\) used without initializing when NULL: shift",
     fixed = FALSE
   )
+
+  read_in_condition <- function(x) {
+    declare(type(x = double(1)))
+    adjust <- function(shift = NULL) {
+      {
+        y <- x
+        if (shift > 0) y <- y + shift
+      }
+      y
+    }
+    adjust()
+  }
+  expect_error(
+    quick(read_in_condition),
+    "used without initializing when NULL: shift"
+  )
 })
 
 test_that("optional NULL defaults can be initialized in nested branches", {
@@ -133,6 +149,26 @@ test_that("optional NULL defaults can be initialized in nested branches", {
   }
 
   expect_quick_identical(fn, list(3), list(-3))
+})
+
+test_that("an optional argument can take a computed default in an else branch", {
+  fn <- function(x) {
+    declare(type(x = double(1)))
+    adjust <- function(shift = NULL) {
+      if (x < 0) {
+        shift <- -x
+      } else if (is.null(shift)) {
+        step <- x
+        if (step > 1) {
+          step <- 1
+        }
+        shift <- step
+      }
+      x + shift
+    }
+    c(adjust(), adjust(2))
+  }
+  expect_quick_identical(fn, -2, 0.5, 3)
 })
 
 test_that("optional arg shadow names avoid existing fortran names", {

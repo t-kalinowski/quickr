@@ -101,6 +101,19 @@ test_that("reserved or underscored names are rejected", {
   )
 })
 
+test_that("even unused closure formals need distinct Fortran names", {
+  fn <- function(x) {
+    declare(type(x = double(1)))
+    first <- function(a.b, a_b) a.b
+    first(x, 0)
+  }
+  expect_error(
+    quick(fn),
+    "local closure arguments map to the same Fortran name: a.b -> a_b, a_b -> a_b",
+    fixed = TRUE
+  )
+})
+
 test_that("closure return mode must match output mode", {
   expect_error(
     quick(function(x) {
