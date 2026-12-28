@@ -14,7 +14,8 @@
   the modified array is not returned.
 
 - Matrix and array slices such as `x[lo:hi, , drop = FALSE]` and
-  `x[i, , drop = FALSE]` now compile and retain all dimensions. With
+  `x[i, , drop = FALSE]` now compile and retain all dimensions. A returned
+  slice cannot depend on a range bound reassigned before the slice. With
   `drop = TRUE`, quickr drops omitted axes known to have length one.
   Separate calls in a range such as `x[f():f(), ]` no longer imply that
   only one row is selected. This also preserves step validation for

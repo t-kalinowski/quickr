@@ -359,7 +359,13 @@ closure_arg_size_checks <- function(var, scope, c_hoist = NULL) {
 
 
 return_var_c_defs <- function(var, scope, c_hoist = NULL) {
-  # allocate the return var.
+  # The wrapper allocates the result before the Fortran body runs.
+  if (any(map_lgl(var@dims, is_scalar_na))) {
+    stop(
+      "returned array dimensions must be known from the inputs",
+      call. = FALSE
+    )
+  }
   name <- var@name
   len_name <- get_size_name(var)
   c_dims <- dims2c(var@dims, scope, c_hoist = c_hoist)

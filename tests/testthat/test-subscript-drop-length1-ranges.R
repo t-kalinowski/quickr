@@ -20,6 +20,28 @@ test_that("drop = FALSE keeps omitted axes when slicing a matrix", {
   )
 })
 
+test_that("a modified range bound cannot size a returned slice", {
+  fn <- function(x, lo, hi) {
+    declare(
+      type(x = double(NA, NA)),
+      type(lo = integer(1)),
+      type(hi = integer(1))
+    )
+    lo <- lo + 1L
+    x[lo:hi, , drop = FALSE]
+  }
+
+  reversed <- function(x, n) {
+    declare(type(x = double(NA, NA)), type(n = integer(1)))
+    n <- n - 1L
+    x[rev(1L:n), , drop = FALSE]
+  }
+
+  message <- "returned array dimensions must be known from the inputs"
+  expect_error(quick(fn), message)
+  expect_error(quick(reversed), message)
+})
+
 test_that("drop = FALSE keeps a row selected by a scalar argument", {
   fn <- function(x, i) {
     declare(type(x = double(NA, NA)), type(i = integer(1)))

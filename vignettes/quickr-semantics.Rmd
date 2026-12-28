@@ -533,6 +533,11 @@ An omitted subscript selects the entire axis. For example,
 `x[lo:hi, , drop = FALSE]` returns a matrix with all columns of `x`,
 including when `lo == hi`. Use `x[i, , drop = FALSE]` to keep a single
 row as a matrix or `x[, i, drop = FALSE]` to keep a single column.
+If you reassign `lo` before taking the slice, you can still use the
+result locally, for example in `sum(x[lo:hi, , drop = FALSE])`. Returning
+that slice directly fails at compile time because the wrapper only knows
+the original value of `lo`.
+
 With the default `drop = TRUE`, quickr drops axes whose selected length
 is known to be one at compile time. In `x[f():f(), ]`, two calls to a
 local function can return different row indices. To select a single row,

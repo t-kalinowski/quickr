@@ -136,10 +136,25 @@ seq_like_length_expr <- function(from, to, by = NULL, scope = NULL) {
     return(abs(delta) + 1L)
   }
 
-  if (is.null(by)) {
-    return(call("+", call("abs", call("-", to, from)), 1L))
+  len <- if (is.null(by)) {
+    call("+", call("abs", call("-", to, from)), 1L)
+  } else {
+    call("quickr_seq_length", from, to, by)
   }
-  call("quickr_seq_length", from, to, by)
+  # The wrapper sees the original arguments. A reassigned bound can
+  # only size a local array, via Fortran assignment.
+  for (name in dimension_symbols(len)) {
+    var <- get0(name, scope)
+    if (
+      inherits(var, Variable) &&
+        var@is_arg &&
+        var@modified &&
+        passes_as_scalar(var)
+    ) {
+      return(NA_integer_)
+    }
+  }
+  len
 }
 
 seq_like_step_needs_runtime_check <- function(info) {
