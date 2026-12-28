@@ -367,19 +367,11 @@ guard_conformable_dims <- function(
   right_axis = NULL,
   left_f = NULL,
   right_f = NULL,
-  checker = check_equal_dims,
-  defer_static_error = isTRUE(hoist$defer_static_shape_error)
+  checker = check_equal_dims
 ) {
-  stopifnot(
-    is_string(message),
-    is.function(checker),
-    is_bool(defer_static_error)
-  )
+  stopifnot(is_string(message), is.function(checker))
   verdict <- checker(left_dim, right_dim)
   if (!verdict$ok) {
-    if (defer_static_error) {
-      stop_deferred_branch_error(message)
-    }
     stop(message, call. = FALSE)
   }
   if (verdict$unknown) {
@@ -466,13 +458,6 @@ conform_elementwise_operands <- function(
   scope,
   scalarize_one_by_one = TRUE
 ) {
-  defer_static_error <- isTRUE(hoist$defer_static_shape_error)
-  stop_static_error <- function(message) {
-    if (defer_static_error) {
-      stop_deferred_branch_error(message)
-    }
-    stop(message, call. = FALSE)
-  }
   if (
     !inherits(left, Fortran) ||
       !inherits(right, Fortran) ||
@@ -533,8 +518,7 @@ conform_elementwise_operands <- function(
       hoist,
       scope,
       left = left,
-      right = right,
-      defer_static_error = defer_static_error
+      right = right
     )
   }
 
@@ -554,8 +538,7 @@ conform_elementwise_operands <- function(
         left = left,
         right = right,
         left_axis = axis,
-        right_axis = axis,
-        defer_static_error = defer_static_error
+        right_axis = axis
       )
     }
   } else if (
@@ -564,8 +547,9 @@ conform_elementwise_operands <- function(
       left_rank != right_rank &&
       !setequal(c(left_rank, right_rank), c(1L, 2L))
   ) {
-    stop_static_error(
-      "elementwise array operations require matching dimensions"
+    stop(
+      "elementwise array operations require matching dimensions",
+      call. = FALSE
     )
   }
 
@@ -583,8 +567,7 @@ conform_elementwise_operands <- function(
       scope,
       left = left,
       right = right,
-      right_axis = 1L,
-      defer_static_error = defer_static_error
+      right_axis = 1L
     )
     left <- hoist_unless_name(left, hoist)
     left <- reshape_vector_for_matrix(left, right_dims$rows, right_dims$cols)
@@ -598,8 +581,7 @@ conform_elementwise_operands <- function(
       scope,
       left = right,
       right = left,
-      right_axis = 1L,
-      defer_static_error = defer_static_error
+      right_axis = 1L
     )
     right <- hoist_unless_name(right, hoist)
     right <- reshape_vector_for_matrix(right, left_dims$rows, left_dims$cols)

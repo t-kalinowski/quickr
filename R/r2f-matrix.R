@@ -1,7 +1,7 @@
 # Matrix-specific r2f handlers and wiring
 
 lower_transposed_operand_in_order <- function(arg, scope, ..., hoist) {
-  captured_hoist <- capture_inheriting_deferred_errors(hoist)
+  captured_hoist <- hoist$capture()
   info <- preserve_captured_errors(
     unwrap_transpose_arg(arg, scope, ..., hoist = captured_hoist),
     captured_hoist,
@@ -625,8 +625,7 @@ register_r2f_handler(
     } else {
       tol <- blas_double_operand(
         lower_r2f_operand_in_order(tol_arg, scope, ..., hoist = hoist),
-        "qr.solve",
-        hoist
+        "qr.solve"
       )
       if (!passes_as_scalar(tol@value)) {
         stop("qr.solve() expects a scalar `tol`", call. = FALSE)
@@ -920,7 +919,7 @@ crossprod_like <- function(
   opB <- if (identical(trans, "T")) "N" else "T"
 
   x <- lower_r2f_operand_in_order(x_arg, scope, ..., hoist = hoist)
-  x <- blas_double_operand(x, context, hoist)
+  x <- blas_double_operand(x, context)
 
   if (is.null(y_arg)) {
     return(syrk(
@@ -935,8 +934,7 @@ crossprod_like <- function(
 
   y <- blas_double_operand(
     lower_r2f_operand_in_order(y_arg, scope, ..., hoist = hoist),
-    context,
-    hoist
+    context
   )
 
   x <- hoist_unless_name(x, hoist)

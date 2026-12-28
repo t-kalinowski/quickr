@@ -1,19 +1,5 @@
 # Statement-local emission, temporary storage, and operand evaluation.
 
-stop_deferred_branch_error <- function(message) {
-  stop(structure(
-    list(message = message, call = NULL),
-    class = c("quickr_deferred_branch_error", "error", "condition")
-  ))
-}
-
-stop_static_mode_error <- function(message, hoist) {
-  if (!is.null(hoist) && isTRUE(hoist$defer_static_mode_error)) {
-    stop_deferred_branch_error(message)
-  }
-  stop(message, call. = FALSE)
-}
-
 new_hoist <- function(scope, defer_errors = scope_defers_branch_errors(scope)) {
   hoisted <- character()
   has_runtime_guard <- FALSE
@@ -113,6 +99,7 @@ new_hoist <- function(scope, defer_errors = scope_defers_branch_errors(scope)) {
     capture_contains_runtime_guard <- function() captured_runtime_guard
     list2env(
       list(
+        defer_errors = defer_errors,
         emit = capture_emit,
         allocation_guard_at_point = allocation_guard_at_point,
         declare_tmp = declare_tmp,
@@ -159,9 +146,7 @@ new_hoist <- function(scope, defer_errors = scope_defers_branch_errors(scope)) {
 
   list2env(
     list(
-      defer_static_shape_error = defer_errors,
-      defer_builtin_arity_error = defer_errors,
-      defer_static_mode_error = defer_errors,
+      defer_errors = defer_errors,
       emit = emit,
       allocation_guard_at_point = allocation_guard_at_point,
       declare_tmp = declare_tmp,
@@ -244,7 +229,7 @@ parent_call_name <- function(calls) {
 # without adding array allocations to ordinary arithmetic.
 hoist_domain_operand <- function(x, hoist) {
   stopifnot(inherits(x, Fortran), inherits(x@value, Variable))
-  if (passes_as_scalar(x@value) || isTRUE(hoist$defer_static_mode_error)) {
+  if (passes_as_scalar(x@value) || hoist$defer_errors) {
     return(hoist_unless_name(x, hoist, hoist_literals = TRUE))
   }
   x
@@ -299,20 +284,6 @@ preserve_captured_errors <- function(expr, captured_hoist, hoist) {
   )
 }
 
-capture_inheriting_deferred_errors <- function(hoist) {
-  captured_hoist <- hoist$capture()
-  captured_hoist$defer_static_shape_error <- isTRUE(
-    hoist$defer_static_shape_error
-  )
-  captured_hoist$defer_builtin_arity_error <- isTRUE(
-    hoist$defer_builtin_arity_error
-  )
-  captured_hoist$defer_static_mode_error <- isTRUE(
-    hoist$defer_static_mode_error
-  )
-  captured_hoist
-}
-
 # Known limitation: an earlier operand is not copied before a later local
 # closure mutates its host bindings. General operand snapshots, including
 # runif() bounds and reduction arguments, are deferred. Assignment-valued
@@ -333,7 +304,7 @@ lower_r2f_operand_in_order <- function(
     return(r2f(arg, scope, ..., hoist = hoist))
   }
 
-  captured_hoist <- capture_inheriting_deferred_errors(hoist)
+  captured_hoist <- hoist$capture()
   operand <- preserve_captured_errors(
     r2f(arg, scope, ..., hoist = captured_hoist),
     captured_hoist,

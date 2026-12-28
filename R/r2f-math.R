@@ -68,9 +68,9 @@ r2f_handlers[["floor"]] <- function(args, scope, ..., hoist = NULL) {
 
   arg <- maybe_cast_double(arg)
   if (!identical(arg@value@mode, "double")) {
-    stop_static_mode_error(
+    stop(
       "floor() only implemented for logical, integer, and double",
-      hoist
+      call. = FALSE
     )
   }
   # `arg` is spliced into the emitted expression three times below; hoist
@@ -89,9 +89,9 @@ r2f_handlers[["ceiling"]] <- function(args, scope, ..., hoist = NULL) {
 
   arg <- maybe_cast_double(arg)
   if (!identical(arg@value@mode, "double")) {
-    stop_static_mode_error(
+    stop(
       "ceiling() only implemented for logical, integer, and double",
-      hoist
+      call. = FALSE
     )
   }
   # `arg` is spliced into the emitted expression three times below; hoist
@@ -120,9 +120,9 @@ r2f_handlers[["trunc"]] <- function(args, scope, ..., hoist = NULL) {
   if (arg@value@mode %in% c("integer", "logical")) {
     return(maybe_cast_double(arg))
   }
-  stop_static_mode_error(
+  stop(
     "trunc() only implemented for logical, integer, and double",
-    hoist
+    call. = FALSE
   )
 }
 

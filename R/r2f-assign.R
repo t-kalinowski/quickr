@@ -383,7 +383,7 @@ register_r2f_handler(
     stopifnot(is_call(target_call <- args[[1L]], "["))
 
     value <- r2f(args[[2L]], scope, ..., hoist = hoist)
-    indices_hoist <- capture_inheriting_deferred_errors(hoist)
+    indices_hoist <- hoist$capture()
     lhs <- compile_subscript_lhs(
       target_call,
       scope,
@@ -501,7 +501,7 @@ register_r2f_handler(
     host_var <- resolve_superassign_target(name, scope)
 
     value <- r2f(args[[2L]], scope, ..., hoist = hoist)
-    indices_hoist <- capture_inheriting_deferred_errors(hoist)
+    indices_hoist <- hoist$capture()
     lhs <- compile_subscript_lhs(
       subset_call,
       scope,

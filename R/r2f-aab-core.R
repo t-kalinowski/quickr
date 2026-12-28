@@ -70,10 +70,10 @@ r2f <- function(
     switch(
       typeof(e),
       language = {
-        if (isTRUE(hoist$defer_builtin_arity_error)) {
+        if (hoist$defer_errors) {
           arity_error <- lazy_builtin_arity_error(e, scope, recursive = FALSE)
           if (!is.null(arity_error)) {
-            stop_deferred_branch_error(arity_error)
+            stop(arity_error, call. = FALSE)
           }
         }
 
@@ -83,7 +83,7 @@ r2f <- function(
         callable <- unwrap_parens(e[[1L]])
         closure <- resolve_local_closure(callable, scope)
         if (!is.null(closure)) {
-          lower_local_closure_call(
+          compile_closure_call(
             e,
             callable,
             closure,
@@ -124,15 +124,13 @@ r2f <- function(
         new_fortran_subroutine(name, e)
       },
 
-      stop_static_mode_error(
+      stop(
         paste0("Unsupported object type encountered: ", typeof(e)),
-        hoist
+        call. = FALSE
       )
     ),
     error = function(error) {
-      if (
-        !render_hoist || needs_value || !isTRUE(hoist$defer_builtin_arity_error)
-      ) {
+      if (!render_hoist || needs_value || !hoist$defer_errors) {
         stop(error)
       }
       emit_quickr_error_if(".true.", conditionMessage(error), hoist, scope)
@@ -170,8 +168,8 @@ lower_symbol <- function(e, scope, hoist) {
         call. = FALSE
       )
     }
-    if (isTRUE(hoist$defer_static_mode_error)) {
-      stop_deferred_branch_error(paste0("object '", name, "' not found"))
+    if (hoist$defer_errors) {
+      stop("object '", name, "' not found", call. = FALSE)
     }
     return(Fortran(name))
   }

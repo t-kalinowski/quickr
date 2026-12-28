@@ -40,18 +40,18 @@ assert_rank_leq2 <- function(x, message) {
 # The routines emitted in this file are the double-precision BLAS/LAPACK
 # entry points. Logical and integer operands are converted explicitly; raw
 # and complex storage must never be passed to a `d*` routine.
-blas_double_operand <- function(x, context, hoist = NULL) {
+blas_double_operand <- function(x, context) {
   stopifnot(inherits(x, Fortran), is_string(context))
   x <- maybe_cast_double(x)
   if (!identical(x@value@mode, "double")) {
-    stop_static_mode_error(
+    stop(
       paste0(
         context,
         " does not support ",
         x@value@mode,
         " operands; linear algebra in quickr is double-only"
       ),
-      hoist
+      call. = FALSE
     )
   }
   x
@@ -562,8 +562,8 @@ gemm <- function(
   context = "gemm"
 ) {
   assert_hoist_env(hoist)
-  left <- blas_double_operand(left, context, hoist)
-  right <- blas_double_operand(right, context, hoist)
+  left <- blas_double_operand(left, context)
+  right <- blas_double_operand(right, context)
   A_name <- ensure_blas_operand_name(left, hoist)
   B_name <- ensure_blas_operand_name(right, hoist)
 
@@ -600,8 +600,8 @@ gemv <- function(
   context = "gemv"
 ) {
   assert_hoist_env(hoist)
-  A <- blas_double_operand(A, context, hoist)
-  x <- blas_double_operand(x, context, hoist)
+  A <- blas_double_operand(A, context)
+  x <- blas_double_operand(x, context)
   A_name <- ensure_blas_operand_name(A, hoist)
   x_name <- ensure_blas_operand_name(x, hoist)
 
@@ -681,7 +681,7 @@ syrk <- function(
   context = "syrk"
 ) {
   assert_hoist_env(hoist)
-  X <- blas_double_operand(X, context, hoist)
+  X <- blas_double_operand(X, context)
   x_dims <- matrix_dims(X)
 
   # For trans = "T": C = t(X) %*% X, so C is k x k where k = ncol(X)
@@ -726,8 +726,8 @@ outer_mul <- function(
 ) {
   assert_hoist_env(hoist)
 
-  x <- blas_double_operand(x, context, hoist)
-  y <- blas_double_operand(y, context, hoist)
+  x <- blas_double_operand(x, context)
+  y <- blas_double_operand(y, context)
 
   if (x@value@rank > 1L || y@value@rank > 1L) {
     stop("outer() only supports vectors or scalars")
@@ -771,8 +771,8 @@ triangular_solve <- function(
 ) {
   assert_hoist_env(hoist)
 
-  A <- blas_double_operand(A, context, hoist)
-  B <- blas_double_operand(B, context, hoist)
+  A <- blas_double_operand(A, context)
+  B <- blas_double_operand(B, context)
 
   assert_rank2_matrix(A, "triangular solve expects a matrix")
 
@@ -855,8 +855,8 @@ lapack_solve <- function(
 ) {
   assert_hoist_env(hoist)
 
-  A <- blas_double_operand(A, context, hoist)
-  B <- blas_double_operand(B, context, hoist)
+  A <- blas_double_operand(A, context)
+  B <- blas_double_operand(B, context)
 
   assert_rank2_matrix(A, paste0(context, " expects a matrix for `a`"))
 
@@ -1125,7 +1125,7 @@ end do"
 lapack_inverse <- function(A, scope, hoist, dest = NULL, context = "solve") {
   assert_hoist_env(hoist)
 
-  A <- blas_double_operand(A, context, hoist)
+  A <- blas_double_operand(A, context)
   assert_rank2_matrix(A, paste0(context, " expects a matrix for `a`"))
   A <- hoist_unless_name(A, hoist)
 
@@ -1179,7 +1179,7 @@ lapack_inverse <- function(A, scope, hoist, dest = NULL, context = "solve") {
 lapack_chol <- function(A, scope, hoist, dest = NULL, context = "chol") {
   assert_hoist_env(hoist)
 
-  A <- blas_double_operand(A, context, hoist)
+  A <- blas_double_operand(A, context)
   assert_rank2_matrix(A, paste0(context, " expects a matrix"))
   A <- hoist_unless_name(A, hoist)
 
@@ -1227,7 +1227,7 @@ lapack_chol2inv <- function(
 ) {
   assert_hoist_env(hoist)
 
-  R <- blas_double_operand(R, context, hoist)
+  R <- blas_double_operand(R, context)
   assert_rank2_matrix(R, paste0(context, " expects a matrix"))
   R <- hoist_unless_name(R, hoist)
 
@@ -1397,7 +1397,7 @@ lapack_svd <- function(
   )
   vectors <- !is.null(u)
 
-  A <- blas_double_operand(A, context, hoist)
+  A <- blas_double_operand(A, context)
   dims <- svd_dims(A, context = context)
   m <- dims$m
   n <- dims$n
