@@ -1,11 +1,5 @@
-# r2f-aab-core.R
-# Core translation engine for R-to-Fortran conversion.
-#
-# Take parsed R code (anything returnable by base::str2lang()) and returns
-# a Fortran object, which is a string of Fortran code and some attributes
-# describing the value.
-
-# Statement-local lowering contexts and operand materialization live in hoist.R.
+# Recursive R-to-Fortran translation. Handlers return a Fortran expression
+# or statement and record work that must precede it in the statement hoist.
 
 # --- Scope Helpers ---
 
@@ -55,7 +49,7 @@ make_shadow_fortran_name <- function(
 
 # --- Main Translation Engine ---
 
-lang2fortran <- r2f <- function(
+r2f <- function(
   e,
   scope = NULL,
   ...,
@@ -76,10 +70,6 @@ lang2fortran <- r2f <- function(
     switch(
       typeof(e),
       language = {
-        # a call
-        callable <- e[[1L]]
-        callable_unwrapped <- unwrap_parens(callable)
-
         if (isTRUE(hoist$defer_builtin_arity_error)) {
           arity_error <- lazy_builtin_arity_error(e, scope, recursive = FALSE)
           if (!is.null(arity_error)) {
@@ -87,139 +77,40 @@ lang2fortran <- r2f <- function(
           }
         }
 
-        if (!is.null(scope)) {
-          maybe_lower_local_closure_call(
+        # A local closure takes precedence over a registered handler.
+        # Keep its original call as the source. Builtins retain the matched
+        # call so later dimension inference sees the normalized arguments.
+        callable <- unwrap_parens(e[[1L]])
+        closure <- resolve_local_closure(callable, scope)
+        if (!is.null(closure)) {
+          lower_local_closure_call(
             e,
+            callable,
+            closure,
             scope,
             ...,
             hoist = hoist,
             needs_value = needs_value
-          ) %||%
-            {
-              handler <- get_r2f_handler(callable_unwrapped)
-
-              match.fun <- handler_field(handler, "match_fun", "match.fun")
-              if (is.null(match.fun)) {
-                match.fun <- get0(
-                  callable_unwrapped,
-                  parent.env(globalenv()),
-                  mode = "function"
-                )
-                # this is a best effort to, eg. resolve `seq.default` from `seq`.
-                # This should likely be moved into attaching the `match.fun` attr
-                # to handlers, for more involved resolution (e.g., with getS3Method())
-                if ("UseMethod" %in% all.names(body(match.fun))) {
-                  match.fun <- get0(
-                    paste0(callable_unwrapped, ".default"),
-                    parent.env(globalenv()),
-                    mode = "function",
-                    ifnotfound = match.fun
-                  )
-                }
-              }
-              if (typeof(match.fun) == "closure") {
-                e <- match.call(match.fun, e)
-              }
-
-              if (isTRUE(getOption("quickr.r2f.debug"))) {
-                try(handler(
-                  as.list(e)[-1L],
-                  scope,
-                  ...,
-                  calls = c(calls, as.character(callable_unwrapped)),
-                  hoist = hoist
-                )) -> res
-                if (inherits(res, "try-error")) {
-                  debugonce(handler)
-                  handler(
-                    as.list(e)[-1L],
-                    scope,
-                    ...,
-                    calls = c(calls, as.character(callable_unwrapped)),
-                    hoist = hoist
-                  )
-                }
-
-                res
-              } else {
-                handler(
-                  as.list(e)[-1L],
-                  scope,
-                  ...,
-                  calls = c(calls, as.character(callable_unwrapped)),
-                  hoist = hoist
-                )
-              }
-            }
+          )
+        } else {
+          handler <- get_r2f_handler(callable)
+          e <- match_handler_call(e, callable, handler)
+          invoke_handler(
+            handler,
+            as.list(e)[-1L],
+            scope,
+            ...,
+            calls = c(calls, as.character(callable)),
+            hoist = hoist
+          )
         }
       },
-
+      symbol = lower_symbol(e, scope, hoist),
       integer = ,
       double = ,
       complex = ,
       logical = atomic2Fortran(e),
-
       `NULL` = Fortran("", NULL),
-
-      symbol = {
-        r_name <- as.character(e)
-        val <- if (is.null(scope)) NULL else scope_read_variable(r_name, scope)
-        if (inherits(val, SvdResult)) {
-          stop(
-            "svd() results must be accessed with $d, $u, or $v",
-            call. = FALSE
-          )
-        }
-        # `scope` inherits from the R closure environment. Ignore non-compiler
-        # bindings (like captured R objects) so they can't mask undeclared args.
-        if (!inherits(val, Variable) && !inherits(val, SvdResult)) {
-          val <- NULL
-        }
-        if (is.null(val) && inherits(scope, "quickr_scope")) {
-          closure <- scope_closure(scope)
-          arg_names <- if (is.null(closure)) NULL else names(formals(closure))
-          if (!is.null(arg_names) && r_name %in% arg_names) {
-            stop(
-              "arg not declared: ",
-              r_name,
-              ". Add declare(type(",
-              r_name,
-              " = ...))",
-              call. = FALSE
-            )
-          }
-        }
-        if (is.null(val) && isTRUE(hoist$defer_static_mode_error)) {
-          stop_deferred_branch_error(
-            paste0("object '", r_name, "' not found")
-          )
-        }
-        s <- if (inherits(val, Variable) && !is.null(val@name)) {
-          val@name
-        } else {
-          r_name
-        }
-        if (logical_as_int_symbol(val)) {
-          # logicals passed via the bind(c) interface are stored as integer(0/1)
-          # and must be "booleanized" for Fortran logical operations.
-          s <- paste0("(", s, "/=0)")
-          out <- Fortran(s, value = if (inherits(val, Variable)) val else NULL)
-          out@logical_booleanized <- TRUE
-          out
-        } else {
-          Fortran(s, value = if (inherits(val, Variable)) val else NULL)
-        }
-      },
-
-      ## handling 'object' and 'closure' here are both bad ideas,
-      ## TODO: delete both
-      # "object" = {
-      #   if (inherits(e, Variable))
-      #     e <- Fortran(character(), e)
-      #   stopifnot(inherits(e, Fortran))
-      #   e
-      # },
-
       closure = {
         if (is.null(name <- attr(e, "name", TRUE))) {
           name <- if (is.symbol(name <- substitute(e))) {
@@ -233,26 +124,6 @@ lang2fortran <- r2f <- function(
         new_fortran_subroutine(name, e)
       },
 
-      ## all the other typeof() possible values
-      # "character",
-      # "raw" ,
-      # "list",
-      # "NULL",
-      # "function",
-      # "special",
-      # "builtin",
-      # "environment",
-      # "S4",
-      # "pairlist",
-      # "promise",
-      # "char",
-      # "...",
-      # "any",
-      # "expression",
-      # "externalptr",
-      # "bytecode",
-      # "weakref"
-      # default
       stop_static_mode_error(
         paste0("Unsupported object type encountered: ", typeof(e)),
         hoist
@@ -277,6 +148,40 @@ lang2fortran <- r2f <- function(
   } else {
     fortran
   }
+}
+
+
+lower_symbol <- function(e, scope, hoist) {
+  name <- as.character(e)
+  var <- scope_read_variable(name, scope)
+  if (inherits(var, SvdResult)) {
+    stop("svd() results must be accessed with $d, $u, or $v", call. = FALSE)
+  }
+  # A same-named R object in the enclosing environment cannot supply the
+  # declaration for a formal argument.
+  if (!inherits(var, Variable)) {
+    if (name %in% names(formals(scope_closure(scope)))) {
+      stop(
+        "arg not declared: ",
+        name,
+        ". Add declare(type(",
+        name,
+        " = ...))",
+        call. = FALSE
+      )
+    }
+    if (isTRUE(hoist$defer_static_mode_error)) {
+      stop_deferred_branch_error(paste0("object '", name, "' not found"))
+    }
+    return(Fortran(name))
+  }
+
+  code <- var@name %||% name
+  # Logical inputs use integer storage at the C boundary.
+  if (logical_as_int_symbol(var)) {
+    return(Fortran(paste0("(", code, "/=0)"), var, logical_booleanized = TRUE))
+  }
+  Fortran(code, var)
 }
 
 
@@ -316,86 +221,4 @@ num2fortran <- function(x) {
     }
   }
   paste0(s, switch(typeof(x), double = "_c_double", integer = "_c_int"))
-}
-
-
-# --- Handler Lookup ---
-
-get_r2f_handler <- function(name) {
-  stopifnot("All functions called must be named as symbols" = is.symbol(name))
-  handler <- get0(name, r2f_handlers) %||%
-    stop("Unsupported function: ", name, call. = FALSE)
-  resolve_handler_fun(handler)
-}
-
-
-# Swap in the handler's current namespace binding, so an instrumented or
-# otherwise rebound copy is dispatched instead of the one captured at
-# registration. Only handlers registered as namespace-level named functions
-# carry a `fun_name`; for every other handler this is a property read and a
-# return. See register_r2f_handler() for why the name is recorded.
-resolve_handler_fun <- function(handler) {
-  if (!inherits(handler, R2FHandler)) {
-    return(handler)
-  }
-  name <- handler@fun_name
-  if (!is_string(name)) {
-    return(handler)
-  }
-  current <- get0(name, envir = environment(handler), mode = "function")
-  if (is.null(current) || identical(current, S7_data(handler))) {
-    return(handler)
-  }
-  S7_data(handler) <- current
-  handler
-}
-
-
-# --- Destination Helpers ---
-
-# Read a handler property, whether the handler is an R2FHandler object or
-# a bare function carrying attributes. `attr_name` covers the one legacy
-# spelling difference (the "match.fun" attr vs the match_fun property).
-# NULL handlers read as NULL.
-handler_field <- function(handler, name, attr_name = name) {
-  if (inherits(handler, R2FHandler)) {
-    prop(handler, name)
-  } else {
-    attr(handler, attr_name, exact = TRUE)
-  }
-}
-
-# Resolve the registered handler for a (possibly parenthesized) call, or
-# NULL when it is not a named-symbol call or has no handler.
-handler_for_call <- function(call) {
-  if (!is.call(call)) {
-    return(NULL)
-  }
-  call <- unwrap_parens(call)
-  if (!is.call(call) || !is.symbol(call[[1L]])) {
-    return(NULL)
-  }
-  get0(as.character(call[[1L]]), r2f_handlers, inherits = FALSE)
-}
-
-dest_supported_for_call <- function(call) {
-  isTRUE(handler_field(handler_for_call(call), "dest_supported"))
-}
-
-# --- Default Handlers ---
-
-.r2f_handler_not_implemented_yet <- function(e, scope, ...) {
-  stop(
-    gettextf("'%s' is not implemented yet", as.character(e[[1L]])),
-    call. = FALSE
-  )
-}
-
-
-# --- Utility ---
-
-check_call <- function(e, nargs) {
-  if (length(e) != (nargs + 1L)) {
-    stop("Too many args to: ", as.character(e[[1L]]))
-  }
 }
