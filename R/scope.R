@@ -62,6 +62,7 @@ new_scope <- function(
   parent = emptyenv(),
   kind = "subroutine",
   return_names = character(),
+  source_names = character(),
   defer_errors = FALSE,
   forbid_superassign = character()
 ) {
@@ -81,6 +82,7 @@ new_scope <- function(
     state$root <- scope
     state$internal_procs <- list()
     state$proc_index <- 0L
+    state$source_names <- tolower(source_names)
     state$uses_rng <- FALSE
     state$uses_openmp <- FALSE
   } else {

@@ -311,3 +311,145 @@
         return out;
       }
 
+# calls share a predicate across local and returned logical values
+
+    Code
+      fn
+    Output
+      function(x, y) {
+          declare(type(x = double(1)), type(y = double(NA)))
+          positive <- function(value) value > 0
+          closure1. <- positive(x)
+          opposite <- !closure1.
+          flags <- sapply(y, positive)
+          next_flag <- positive(x + 1)
+          list(opposite = opposite, flags = flags, next_flag = next_flag)
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, y, opposite, flags, next_flag, y__len_) bind(c)
+        use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! sizes
+        integer(c_ptrdiff_t), intent(in), value :: y__len_
+      
+        ! args
+        real(c_double), intent(in) :: x
+        real(c_double), intent(in) :: y(y__len_)
+        integer(c_int), intent(out) :: opposite ! logical
+        integer(c_int), intent(out) :: flags(y__len_) ! logical
+        integer(c_int), intent(out) :: next_flag ! logical
+      
+        ! locals
+        logical :: closure1_ ! logical
+        integer(c_int) :: tmp1_
+        ! manifest end
+      
+      
+      
+        call positive(x, closure1_)
+      
+        opposite = (.not. closure1_)
+        do tmp1_ = 1_c_int, size(y)
+          call closure2_(y(tmp1_), flags(tmp1_))
+      
+        end do
+      
+      
+        call closure2_((x + 1.0_c_double), next_flag)
+      
+        contains
+          subroutine positive(value, res)
+            use iso_c_binding, only: c_double
+            implicit none
+      
+            real(c_double), intent(in) :: value
+            logical, intent(out) :: res ! logical
+      
+      
+            res = (value > 0.0_c_double)
+          end subroutine
+          subroutine closure2_(value, res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            real(c_double), intent(in) :: value
+            integer(c_int), intent(out) :: res ! logical
+      
+      
+            res = (value > 0.0_c_double)
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const double* const x__,
+        const double* const y__,
+        int* const opposite__,
+        int* const flags__,
+        int* const next_flag__,
+        const R_xlen_t y__len_);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        // y
+        _args = CDR(_args);
+        SEXP y = CAR(_args);
+        if (TYPEOF(y) != REALSXP) {
+          Rf_error("typeof(y) must be 'double', not '%s'", Rf_type2char(TYPEOF(y)));
+        }
+        const double* const y__ = REAL(y);
+        const R_xlen_t y__len_ = Rf_xlength(y);
+        
+        if (x__len_ != 1)
+          Rf_error("length(x) must be 1, not %0.f",
+                    (double)x__len_);
+        const R_xlen_t opposite__len_ = (1);
+        SEXP opposite = PROTECT(Rf_allocVector(LGLSXP, opposite__len_));
+        int* opposite__ = LOGICAL(opposite);
+        const R_xlen_t flags__len_ = y__len_;
+        SEXP flags = PROTECT(Rf_allocVector(LGLSXP, flags__len_));
+        int* flags__ = LOGICAL(flags);
+        const R_xlen_t next_flag__len_ = (1);
+        SEXP next_flag = PROTECT(Rf_allocVector(LGLSXP, next_flag__len_));
+        int* next_flag__ = LOGICAL(next_flag);
+        
+        fn(
+          x__,
+          y__,
+          opposite__,
+          flags__,
+          next_flag__,
+          y__len_);
+        
+        SEXP _ans = PROTECT(Rf_allocVector(VECSXP, 3));
+        SET_VECTOR_ELT(_ans, 0, opposite);
+        SET_VECTOR_ELT(_ans, 1, flags);
+        SET_VECTOR_ELT(_ans, 2, next_flag);
+        SEXP _names = PROTECT(Rf_allocVector(STRSXP, 3));
+        SET_STRING_ELT(_names, 0, Rf_mkChar("opposite"));
+        SET_STRING_ELT(_names, 1, Rf_mkChar("flags"));
+        SET_STRING_ELT(_names, 2, Rf_mkChar("next_flag"));
+        Rf_setAttrib(_ans, R_NamesSymbol, _names);
+        UNPROTECT(5);
+        return _ans;
+      }
+

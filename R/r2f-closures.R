@@ -88,7 +88,7 @@ compile_internal_subroutine <- function(
   body <- str_flatten_lines(args$inits, result$code)
   list(
     name = proc_name,
-    code = emit_internal_subroutine(proc_name, decls, body),
+    definition = closure_definition(decls, body),
     res_var = result$var,
     uses_errors = scope_uses_errors(proc_scope),
     host_writes = unique(scope_state(proc_scope)$host_writes),
@@ -437,7 +437,7 @@ closure_declarations <- function(
   )
 }
 
-emit_internal_subroutine <- function(proc_name, decls, body_code) {
+closure_definition <- function(decls, body_code) {
   used_iso_bindings <- iso_c_binding_symbols(
     vars = decls$vars,
     body_code = body_code,
@@ -450,21 +450,24 @@ emit_internal_subroutine <- function(proc_name, decls, body_code) {
     NULL
   }
 
-  proc_sig <- str_flatten_commas(decls$args)
-  proc_code <- glue(
-    "
-    subroutine {proc_name}({proc_sig})
-    {indent(str_flatten_lines(use_iso, \"implicit none\"), 2)}
-
-    {indent(str_flatten_lines(decls$code), 2)}
-
-    {indent(body_code, 2)}
-    end subroutine
-    ",
-    .null = ""
+  list(
+    signature = str_flatten_commas(decls$args),
+    body = str_flatten_lines(
+      indent(str_flatten_lines(use_iso, "implicit none"), 2),
+      "",
+      indent(str_flatten_lines(decls$code), 2),
+      "",
+      indent(body_code, 2)
+    )
   )
-  proc_code <- glue::trim(proc_code)
+}
 
+emit_internal_subroutine <- function(name, definition) {
+  proc_code <- str_flatten_lines(
+    glue("subroutine {name}({definition$signature})"),
+    definition$body,
+    "end subroutine"
+  )
   insert_fortran_line_continuations(
     proc_code,
     preserve_attributes = FALSE
@@ -1044,7 +1047,6 @@ compile_local_closure_proc <- function(
     defer_errors = defer_errors
   )
   scope_register_call(scope, proc)
-  proc
 }
 
 compile_closure_call <- function(
@@ -1456,7 +1458,7 @@ compile_sapply_assignment <- function(
     }
   }
 
-  scope_register_call(scope, proc)
+  proc <- scope_register_call(scope, proc)
 
   out_target <- out_name
   post_stmts <- character()
@@ -1544,7 +1546,7 @@ compile_sapply_assignment <- function(
   Fortran(glue(
     "
     {prefix}
-      call {proc_name}({call_args})
+      call {proc$name}({call_args})
       {error_check_inner}
     end do
     {str_flatten_lines(directives$suffix)}

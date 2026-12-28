@@ -93,6 +93,12 @@ scope_reserve_fortran_name <- function(scope, name) {
 
 scope_unique_proc <- function(scope) {
   root <- scope_state(scope_root(scope))
-  root$proc_index <- root$proc_index + 1L
-  paste0("closure", root$proc_index, "_")
+  # A source name such as closure1. can map to a generated Fortran name.
+  repeat {
+    root$proc_index <- root$proc_index + 1L
+    name <- paste0("closure", root$proc_index, "_")
+    if (!name %in% root$source_names) {
+      return(name)
+    }
+  }
 }

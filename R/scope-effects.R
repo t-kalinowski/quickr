@@ -9,15 +9,30 @@ scope_record_host_writes <- function(scope, writes) {
   invisible()
 }
 
-# Lexical lookup follows the definition environment. Effects flow to
-# the caller, and all procedures are emitted in the root subroutine.
+# The same R closure can require different native argument or result types.
+# Share a procedure only when its complete definition matches. Keep the
+# generated name separate so a new call cannot change an earlier call's ABI.
+scope_intern_proc <- function(scope, name, definition) {
+  root <- scope_state(scope_root(scope))
+  variants <- root$internal_procs[[name]]
+  for (symbol in names(variants)) {
+    if (identical(variants[[symbol]], definition)) {
+      return(symbol)
+    }
+  }
+  symbol <- if (length(variants)) scope_unique_proc(scope) else name
+  root$internal_procs[[name]][[symbol]] <- definition
+  symbol
+}
+
+# Lexical lookup follows the definition environment. Each call contributes
+# its own effects to the caller, including calls to shared procedures.
 scope_register_call <- function(scope, proc) {
   state <- scope_state(scope)
-  root <- scope_state(state$root)
-  root$internal_procs[[proc$name]] <- proc
+  proc$name <- scope_intern_proc(scope, proc$name, proc$definition)
   scope_record_host_writes(scope, proc$host_writes)
   state$uses_errors <- state$uses_errors || proc$uses_errors
-  invisible(proc)
+  proc
 }
 
 scope_uses_errors <- function(scope) {

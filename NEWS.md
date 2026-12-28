@@ -1,5 +1,10 @@
 # quickr (development version)
 
+- A local closure can now supply both a local logical value and a returned
+  logical value, including through `sapply()`. Previously one call could
+  change the Fortran argument type expected by another. Generated procedure
+  names also avoid user names such as `closure1.`.
+
 - Local closure arguments involving multi-argument `sum()` or `prod()` now
   fail at compilation when an operand needs a runtime shape check. This
   prevents the check from running when R would leave the argument unused.
