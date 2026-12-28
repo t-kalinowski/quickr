@@ -19,11 +19,10 @@ new_fortran_subroutine <- function(
   base::body(closure) <- body
   # body <- rlang::zap_srcref(body)
 
-  scope <- new_scope(closure, parent)
-  scope_set(
-    scope,
-    "return_names",
-    unique(unname(closure_return_var_names(closure)))
+  scope <- new_scope(
+    closure,
+    parent,
+    return_names = unique(unname(closure_return_var_names(closure)))
   )
 
   # inject symbols for var sizes in declare calls, so like:
@@ -67,8 +66,7 @@ new_fortran_subroutine <- function(
     character()
   fsub_arg_names <- attr(manifest, "signature", TRUE)
 
-  internal_procs <- scope_get(scope, "internal_procs", default = list()) %||%
-    list()
+  internal_procs <- scope_state(scope)$internal_procs
   contains_entries <- c(
     lapply(internal_procs, `[[`, "code") |>
       unlist(use.names = FALSE),

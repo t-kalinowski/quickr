@@ -47,7 +47,7 @@ assignment_fortran_name <- function(name, scope) {
   base <- fortranize_name(name)
   used <- unique(c(
     scope_fortran_names(scope),
-    scope_generated_fortran_names(scope)
+    scope_state(scope)$registry$generated
   ))
   if (
     (scope_is_closure(scope) && inherits(get0(name, scope), Variable)) ||
@@ -60,28 +60,39 @@ assignment_fortran_name <- function(name, scope) {
 }
 
 scope_unique_var <- function(scope, ...) {
-  f <- scope_get(scope, "get_unique_var")
-  stopifnot(is.function(f))
-  f(...)
-}
+  state <- scope_state(scope)
+  prefix <- switch(
+    state$kind,
+    block = "btmp",
+    closure = "ctmp",
+    subroutine = "tmp"
+  )
+  used <- tolower(c(scope_fortran_names(scope), state$registry$reserved))
+  counter <- state$counter
+  repeat {
+    counter$i <- counter$i + 1L
+    name <- paste0(prefix, counter$i, "_")
+    if (!tolower(name) %in% used) {
+      break
+    }
+  }
 
-scope_generated_fortran_names <- function(scope) {
-  registry <- scope_get(scope, "generated_name_state")
-  stopifnot(is.environment(registry))
-  registry$fortran_names
+  var <- Variable(..., name = name)
+  scope[[name]] <- var
+  state$registry$generated <- union(state$registry$generated, name)
+  var
 }
 
 scope_reserve_fortran_name <- function(scope, name) {
   stopifnot(is_string(name))
-  registry <- scope_get(scope, "generated_name_state")
-  registry$fortran_names <- union(registry$fortran_names, name)
-  registry$reserved_names <- union(registry$reserved_names, name)
+  registry <- scope_state(scope)$registry
+  registry$generated <- union(registry$generated, name)
+  registry$reserved <- union(registry$reserved, name)
   invisible(name)
 }
 
-scope_unique_proc <- function(scope, prefix = "closure") {
-  stopifnot(is_string(prefix))
-  f <- scope_get(scope, "get_unique_proc")
-  stopifnot(is.function(f))
-  f(prefix = prefix)
+scope_unique_proc <- function(scope) {
+  root <- scope_state(scope_root(scope))
+  root$proc_index <- root$proc_index + 1L
+  paste0("closure", root$proc_index, "_")
 }

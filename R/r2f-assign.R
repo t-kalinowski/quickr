@@ -392,13 +392,12 @@ resolve_superassign_target <- function(name, scope) {
     stop("<<- targets must not shadow closure formals: ", name)
   }
 
-  forbidden <- scope_forbid_superassign(scope)
+  forbidden <- scope_state(scope)$forbid_superassign
   if (name %in% forbidden) {
     stop("closure must not superassign to its output variable: ", name)
   }
 
-  host_scope <- scope_host_scope(scope) %||%
-    stop("internal error: missing host scope")
+  host_scope <- scope_root(scope)
   host_var <- get0(name, host_scope)
   if (!inherits(host_var, Variable)) {
     stop(

@@ -76,15 +76,16 @@ compile_internal_subroutine <- function(
 
   formal_scope <- new_scope(
     closure = NULL,
-    parent = closure_obj@definition_scope
+    parent = closure_obj@definition_scope,
+    kind = "closure_formals"
   )
-  scope_set(formal_scope, "kind", "closure_formals")
-
-  proc_scope <- new_scope(fun, parent = formal_scope)
-  scope_set(proc_scope, "kind", "closure")
-  scope_set(proc_scope, "defer_branch_errors", defer_errors)
-  scope_set(proc_scope, "host_scope", scope_root(parent_scope))
-  scope_set(proc_scope, "forbid_superassign", forbid_superassign)
+  proc_scope <- new_scope(
+    fun,
+    parent = formal_scope,
+    kind = "closure",
+    defer_errors = defer_errors,
+    forbid_superassign = forbid_superassign
+  )
 
   arg_names <- character()
   optional_locals <- list()
@@ -1047,7 +1048,7 @@ compile_local_closure_proc <- function(
     optional_args = optional_args,
     defer_errors = defer_errors
   )
-  scope_add_internal_proc(scope_root(scope), proc)
+  scope_add_internal_proc(scope, proc)
   proc
 }
 
@@ -1259,7 +1260,7 @@ compile_closure_call_assignment <- function(
     }
     scope[[target_name]] <- target_var
   }
-  scope_add_internal_proc(scope_root(scope), proc)
+  scope_add_internal_proc(scope, proc)
 
   arg_reads_target <- any(map_lgl(args_expr, function(e) {
     any(all.vars(e, functions = FALSE) == target_name)
@@ -1352,7 +1353,7 @@ compile_sapply_assignment <- function(
     }
     proc_name <- fun_name
   } else if (is_function_call(fun_expr)) {
-    proc_name <- scope_unique_proc(scope_root(scope), prefix = "closure")
+    proc_name <- scope_unique_proc(scope)
     closure_obj <- as_local_closure(fun_expr, env, scope, name = proc_name)
   } else {
     stop("unsupported FUN in sapply(); use a local closure or function(i) ...")
@@ -1498,7 +1499,7 @@ compile_sapply_assignment <- function(
     }
   }
 
-  scope_add_internal_proc(scope_root(scope), proc)
+  scope_add_internal_proc(scope, proc)
 
   out_target <- out_name
   post_stmts <- character()

@@ -1,13 +1,13 @@
 # A statement owns the temporary declarations and allocation sites for
 # all its operands. Capturing an operand gives it a separate stream of code
 # while keeping those temporaries visible to the rest of the statement.
-new_hoist <- function(scope, defer_errors = scope_defers_branch_errors(scope)) {
+new_hoist <- function(scope, defer_errors = scope_state(scope)$defer_errors) {
   block_scope <- NULL
   point_allocated <- character()
 
   ensure_block_scope <- function() {
     if (is.null(block_scope)) {
-      block_scope <<- scope_new_child(scope, "block")
+      block_scope <<- new_scope(NULL, parent = scope, kind = "block")
     }
     block_scope
   }
