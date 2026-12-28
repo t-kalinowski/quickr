@@ -8,27 +8,14 @@ make_c_bridge <- function(
 ) {
   stopifnot(inherits(fsub, FortranSubroutine))
 
-  closure <- fsub@closure
   scope <- fsub@scope
   uses_rng <- scope_uses_rng(scope)
   uses_errors <- scope_uses_errors(scope)
-
-  fsub_arg_names <- fsub@signature # arg names
-  closure_arg_names <- names(formals(closure)) %||% character()
-
-  c_body <- character()
   c_hoist <- c_bridge_hoist()
 
-  closure_arg_vars <- mget(closure_arg_names, scope)
-  closure_arg_fortran_names <- map_chr(closure_arg_vars, \(var) var@name)
-  if (!all(closure_arg_fortran_names %in% fsub_arg_names)) {
-    missing_idx <- which(!closure_arg_fortran_names %in% fsub_arg_names)
-    stop(
-      "Undeclared arguments: ",
-      str_flatten_commas(closure_arg_names[missing_idx])
-    )
-  }
-
+  args <- fsub@arguments
+  closure_arg_names <- names(formals(fsub@closure)) %||% character()
+  closure_arg_vars <- args[closure_arg_names]
   # first unpack all the input vars into named C variables (including sizes and pointer)
   arg_defs <- lapply(
     closure_arg_vars,
@@ -50,31 +37,19 @@ make_c_bridge <- function(
     use.names = FALSE
   )
 
-  # maybe define and allocate the output var(s)
+  # A returned input already has storage. Allocate each new result once,
+  # even when it appears in more than one position in the R result.
   n_protected <- 0L
-  return_var_names <- scope_return_var_names(scope)
   return_defs <- character()
-  # Deduplicate by the underlying variable name to avoid duplicate C defs
-  for (return_var in mget(unique(unname(return_var_names)), scope)) {
-    return_var_r_name <- return_var@r_name %||% return_var@name
-    if (!return_var_r_name %in% closure_arg_names) {
-      return_var@modified <- TRUE
-      assign(return_var_r_name, return_var, scope)
-      append(return_defs) <- return_var_c_defs(
-        return_var,
-        fsub@scope,
-        c_hoist = c_hoist
-      )
-      add(n_protected) <- 1L # allocated return var
-      if (return_var@rank > 1) {
-        add(n_protected) <- 1L # allocated _dim_sexp
-      }
+  for (var in args[setdiff(names(args), closure_arg_names)]) {
+    append(return_defs) <- return_var_c_defs(var, scope, c_hoist = c_hoist)
+    add(n_protected) <- 1L
+    if (var@rank > 1) {
+      add(n_protected) <- 1L # allocated _dim_sexp
     }
   }
 
-  c_body <- c(arg_defs)
-  append(c_body) <- size_checks
-  append(c_body) <- return_defs
+  c_body <- c(arg_defs, size_checks, return_defs)
 
   if (uses_errors) {
     append(c_body) <- c(
@@ -85,23 +60,11 @@ make_c_bridge <- function(
     )
   }
 
-  fsub_call_args <- fsub_arg_names |>
-    lapply(\(nm) {
-      if (is_quickr_error_msg(nm)) {
-        return(nm)
-      }
-      paste0(nm, if (!is_size_name(nm)) "__")
-    }) |>
-    unlist()
-
-  if (length(fsub_call_args) > 3) {
-    fsub_call_args <- paste0("\n  ", fsub_call_args)
-  }
-
+  interface <- c_subroutine_interface(fsub)
   append(c_body) <- c(
     "",
     if (uses_rng) "GetRNGstate();",
-    glue("{fsub@name}({str_flatten_commas(fsub_call_args)});"),
+    glue("{fsub@name}({interface$arguments});"),
     if (uses_rng) "PutRNGstate();",
     if (uses_errors) glue("if ({quickr_error_msg_name()}[0] != '\\0') {{"),
     if (uses_errors) {
@@ -112,44 +75,33 @@ make_c_bridge <- function(
     if (uses_errors) "}",
     ""
   )
-  # Determine if the closure returns a list call or a single symbol
-  is_list_return <- is_call(last(body(closure)), quote(list))
-
-  if (length(return_var_names) == 1L && !is_list_return) {
-    return_var_r_name <- unname(return_var_names)[[1L]]
-    return_var_c_name <- scope[[return_var_r_name]]@name
+  return_names <- fsub@return_names
+  result_vars <- args[unname(return_names)]
+  if (!fsub@returns_list) {
+    return_var_c_name <- result_vars[[1L]]@name
     if (n_protected > 0) {
       append(c_body) <- glue("UNPROTECT({n_protected});")
     }
     append(c_body) <- glue("return {return_var_c_name};")
   } else {
-    return_var_values <- unname(return_var_names)
-    return_var_c_names <- unname(map_chr(
-      mget(return_var_values, scope),
-      \(var) var@name
-    ))
-    provided_names <- names(return_var_names)
-    if (is.null(provided_names)) {
-      provided_names <- rep("", length(return_var_values))
-    }
-    has_any_names <- any(nzchar(provided_names))
+    return_var_c_names <- unname(map_chr(result_vars, \(var) var@name))
+    provided_names <- names(return_names)
 
     append(c_body) <- c(
       glue(
-        "SEXP _ans = PROTECT(Rf_allocVector(VECSXP, {length(return_var_values)}));"
+        "SEXP _ans = PROTECT(Rf_allocVector(VECSXP, {length(return_names)}));"
       ),
       imap(return_var_c_names, function(nm, i) {
         glue("SET_VECTOR_ELT(_ans, {i-1}, {nm});")
       })
     )
 
-    if (has_any_names) {
-      names_to_use <- provided_names
+    if (any(nzchar(provided_names))) {
       append(c_body) <- c(
         glue(
-          "SEXP _names = PROTECT(Rf_allocVector(STRSXP, {length(return_var_values)}));"
+          "SEXP _names = PROTECT(Rf_allocVector(STRSXP, {length(return_names)}));"
         ),
-        imap(names_to_use, function(nm, i) {
+        imap(provided_names, function(nm, i) {
           glue('SET_STRING_ELT(_names, {i-1}, Rf_mkChar("{nm}"));')
         }),
         "Rf_setAttrib(_ans, R_NamesSymbol, _names);"
@@ -162,15 +114,12 @@ make_c_bridge <- function(
     append(c_body) <- "return _ans;"
   }
 
-  c_args <- paste("SEXP", names(formals(closure)), collapse = ", ")
   needs_rmath <- any(grepl("R_pow(", c_body, fixed = TRUE))
   c_body <- as_glue(str_flatten_lines(c_body))
 
   c_func_def <- glue(
     "{if (static) 'static ' else ''}SEXP {fsub@name}_(SEXP _args) {c_block(c_body)}"
   )
-
-  fsub_extern_decl <- fsub_extern_decl(fsub)
 
   c_headers <- str_flatten_lines(
     "#define R_NO_REMAP",
@@ -184,7 +133,7 @@ make_c_bridge <- function(
 
   as_glue(str_flatten_lines(c(
     if (headers) c_headers,
-    fsub_extern_decl,
+    interface$declaration,
     "",
     c_func_def
   )))
@@ -716,10 +665,6 @@ passes_as_scalar <- function(var) {
   var@rank == 0 || var@rank == 1 && identical(var@dims, list(1L))
 }
 
-passes_as_value <- function(var) {
-  passes_as_scalar(var) && isFALSE(var@modified)
-}
-
 sexptype <- function(mode) {
   # Known limitation: raw arguments and results are unsupported by the C
   # interface. Raw coercion and unsigned comparison support are deferred.
@@ -798,43 +743,46 @@ fsub_arg_var_c_type <- function(var) {
     logical = "int*",
   )
 
-  # the first const declares that the pointed to values can't be modified
-  #   (the array values are read only)
-  # the second const declares that the pointer itself can't be modified
-  #   (the fsub can never move/reallocate the array, so this const is always present)
-  paste0(c(if (!var@modified) "const", type, "const"), collapse = " ")
+  # Inputs that are returned unchanged stay read-only. Newly allocated
+  # outputs are writable without marking their bindings modified.
+  read_only <- var@is_arg && !var@modified
+  paste0(c(if (read_only) "const", type, "const"), collapse = " ")
 }
 
-fsub_extern_decl <- function(fsub) {
-  fsub_arg_names <- fsub@signature # arg names
-  scope <- fsub@scope
-
-  fsub_c_sig <- map_chr(fsub_arg_names, function(name) {
-    if (is_quickr_error_msg(name)) {
-      return(glue("char* {name}"))
-    }
-    if (is_size_name(name)) {
-      type <- if (name |> endsWith("__len_")) {
-        "R_xlen_t"
-      } else {
-        "R_len_t"
-      }
-      glue("const {type} {name}")
+# Render the declaration and the call from the same ordered parameters.
+c_subroutine_interface <- function(fsub) {
+  vars <- fsub@arguments
+  names(vars) <- map_chr(vars, \(var) var@name)
+  params <- lapply(fsub@signature, function(name) {
+    var <- vars[[name]]
+    if (!is.null(var)) {
+      type <- fsub_arg_var_c_type(var)
+      name <- paste0(name, "__")
+    } else if (is_quickr_error_msg(name)) {
+      type <- "char*"
     } else {
-      var <- scope_var_by_fortran_name(scope, name)
-      if (!inherits(var, Variable)) {
-        stop("internal error: could not resolve variable: ", name)
+      stopifnot(is_size_name(name))
+      type <- if (endsWith(name, "__len_")) {
+        "const R_xlen_t"
+      } else {
+        "const R_len_t"
       }
-      glue("{fsub_arg_var_c_type(var)} {var@name}__")
     }
+    list(declaration = glue("{type} {name}"), argument = name)
   })
-  args_sig <- if (length(fsub_c_sig) >= 3L) {
-    # one arg per line; join with a bare comma -- joining "\n  "-prefixed
-    # elements with ", " leaves a trailing space on every line
-    paste0("\n  ", fsub_c_sig, collapse = ",")
-  } else {
-    str_flatten_commas(fsub_c_sig)
-  }
+  declarations <- map_chr(params, \(param) param$declaration)
+  arguments <- map_chr(params, \(param) param$argument)
 
-  glue("extern void {fsub@name}({args_sig});")
+  signature <- if (length(declarations) >= 3L) {
+    paste0("\n  ", declarations, collapse = ",")
+  } else {
+    str_flatten_commas(declarations)
+  }
+  if (length(arguments) > 3L) {
+    arguments <- paste0("\n  ", arguments)
+  }
+  list(
+    declaration = glue("extern void {fsub@name}({signature});"),
+    arguments = str_flatten_commas(arguments)
+  )
 }

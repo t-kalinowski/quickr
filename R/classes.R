@@ -219,7 +219,12 @@ FortranSubroutine := new_class(
   Fortran,
   properties = list(
     name = prop_string,
+    # The native signature also includes sizes and any error buffer.
+    # Arguments are the distinct R bindings in native argument order.
     signature = class_character,
+    arguments = class_list,
+    return_names = class_character,
+    returns_list = prop_bool,
     closure = class_function,
     scope = NULL | class_environment,
     c_bridge = new_property(

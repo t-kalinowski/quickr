@@ -19,10 +19,12 @@ new_fortran_subroutine <- function(
   base::body(closure) <- body
   # body <- rlang::zap_srcref(body)
 
+  returns <- closure_return_var_names(closure)
+  is_list_return <- is_call(last(body), quote(list))
   scope <- new_scope(
     closure,
     parent,
-    return_names = unique(unname(closure_return_var_names(closure))),
+    return_names = unique(unname(returns)),
     source_names = c(name, source_names)
   )
 
@@ -47,9 +49,9 @@ new_fortran_subroutine <- function(
     }
   }
 
-  # Ensure return vars are marked (primarily to mark logical outputs as integer
-  # storage for bind(c) and to support early "external-ness" checks).
-  for (return_name in unique(unname(scope_return_var_names(scope)))) {
+  # Mark expanded outputs, including the individual components of an SVD.
+  returns <- expand_return_names(returns, scope, is_list_return)
+  for (return_name in unique(unname(returns))) {
     if (!is.null(var <- get0(return_name, scope))) {
       stopifnot(inherits(var, Variable))
       var@is_return <- TRUE
@@ -62,7 +64,7 @@ new_fortran_subroutine <- function(
 
   uses_errors <- scope_uses_errors(scope)
   uses_openmp <- scope_uses_openmp(scope)
-  manifest <- subroutine_manifest(scope, include_errors = uses_errors)
+  manifest <- subroutine_manifest(scope, returns, include_errors = uses_errors)
   declarations <- manifest$declarations
   local_allocs <- manifest$local_allocations
   fsub_arg_names <- manifest$signature
@@ -138,6 +140,9 @@ end subroutine
     subroutine,
     name = name,
     signature = fsub_arg_names,
+    arguments = manifest$arguments,
+    return_names = returns,
+    returns_list = is_list_return || length(returns) > 1L,
     scope = scope,
     closure = closure
   )
