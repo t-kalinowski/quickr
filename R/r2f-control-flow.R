@@ -80,10 +80,7 @@ r2f_handlers[["while"]] <- function(args, scope, ..., hoist = NULL) {
     error = function(error) {
       # The failed initial condition cannot enter the loop, but its earlier
       # effects must precede the deferred diagnostic in the enclosing branch.
-      if (cond_hoist$contains_runtime_guard()) {
-        hoist$mark_runtime_guard()
-      }
-      hoist$emit(cond_hoist$render(""))
+      cond_hoist$replay_into(hoist, "")
       stop(error)
     }
   )

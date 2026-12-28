@@ -345,7 +345,7 @@ replacement_value_before_indices <- function(
   hoist,
   scope
 ) {
-  if (indices_hoist$has_code()) {
+  if (!indices_hoist$is_empty()) {
     dims <- lapply(value@value@dims, function(dim) {
       if (dim_guard_spellable(dim, scope)) dim else NA_integer_
     })
@@ -357,10 +357,7 @@ replacement_value_before_indices <- function(
       logical_as_int = logical_as_int(value@value) &&
         !isTRUE(value@logical_booleanized)
     )
-    if (indices_hoist$contains_runtime_guard()) {
-      hoist$mark_runtime_guard()
-    }
-    hoist$emit(indices_hoist$render(character()))
+    indices_hoist$replay_into(hoist)
   }
   value
 }

@@ -1,28 +1,9 @@
-# Statement-local emission, temporary storage, and operand evaluation.
-
+# A statement owns the temporary declarations and allocation sites for
+# all its operands. Capturing an operand gives it a separate stream of code
+# while keeping those temporaries visible to the rest of the statement.
 new_hoist <- function(scope, defer_errors = scope_defers_branch_errors(scope)) {
-  hoisted <- character()
-  has_runtime_guard <- FALSE
   block_scope <- NULL
   point_allocated <- character()
-
-  emit <- function(...) {
-    hoisted <<- c(
-      hoisted,
-      as.character(unlist(c(character(), ...), use.names = FALSE))
-    )
-  }
-
-  mark_runtime_guard <- function() {
-    has_runtime_guard <<- TRUE
-    invisible()
-  }
-
-  contains_runtime_guard <- function() has_runtime_guard
-
-  has_block <- function() !is.null(block_scope)
-
-  is_empty <- function() !length(hoisted) && !has_block()
 
   ensure_block_scope <- function() {
     if (is.null(block_scope)) {
@@ -37,27 +18,12 @@ new_hoist <- function(scope, defer_errors = scope_defers_branch_errors(scope)) {
       is.null(dims) || is.list(dims),
       is_bool(logical_as_int)
     )
-    ensure_block_scope()@get_unique_var(
+    scope_unique_var(
+      ensure_block_scope(),
       mode = mode,
       dims = dims,
       logical_as_int = logical_as_int
     )
-  }
-
-  allocate_tmp_at_point <- function(var, emit_at_point) {
-    if (!block_tmp_allocatable(var, block_scope)) {
-      return(var)
-    }
-    point_allocated <<- c(point_allocated, var@name)
-    emit_at_point(glue(
-      "allocate({var@name}({dims2f(var@dims, block_scope)}))"
-    ))
-    var
-  }
-
-  declare_tmp_at_point <- function(mode, dims, logical_as_int = FALSE) {
-    var <- declare_tmp(mode, dims, logical_as_int)
-    allocate_tmp_at_point(var, emit)
   }
 
   allocation_guard_at_point <- function(var) {
@@ -65,101 +31,72 @@ new_hoist <- function(scope, defer_errors = scope_defers_branch_errors(scope)) {
     if (!block_tmp_allocatable(var, block_scope)) {
       return(character())
     }
-    point_allocated <<- unique(c(point_allocated, var@name))
+    point_allocated <<- union(point_allocated, var@name)
     glue(
       "if (.not. allocated({var@name})) allocate({var@name}({dims2f(var@dims, block_scope)}))"
     )
   }
 
-  capture <- function() {
-    captured <- character()
-    captured_runtime_guard <- FALSE
-    capture_emit <- function(...) {
-      captured <<- c(
-        captured,
+  render_block <- function(stmts) {
+    vars <- scope_vars(block_scope)
+    decls <- emit_decls(vars, block_scope)
+    prologue <- keep(vars, \(var) !var@name %in% point_allocated)
+    allocs <- block_tmp_allocation_lines(prologue, block_scope)
+    emit_block(decls, c(allocs, stmts))
+  }
+
+  new_buffer <- function(owns_block = FALSE) {
+    lines <- character()
+    h <- new.env(parent = emptyenv())
+    h$defer_errors <- defer_errors
+    h$has_runtime_guard <- FALSE
+    h$declare_tmp <- declare_tmp
+    h$allocation_guard_at_point <- allocation_guard_at_point
+
+    h$emit <- function(..., guard = FALSE) {
+      lines <<- c(
+        lines,
         as.character(unlist(c(character(), ...), use.names = FALSE))
       )
-    }
-    capture_render <- function(code) {
-      str_flatten_lines(str_split_lines(captured, code))
-    }
-    capture_has_code <- function() length(captured) > 0L
-    capture_declare_tmp_at_point <- function(
-      mode,
-      dims,
-      logical_as_int = FALSE
-    ) {
-      var <- declare_tmp(mode, dims, logical_as_int)
-      allocate_tmp_at_point(var, capture_emit)
-    }
-    capture_mark_runtime_guard <- function() {
-      captured_runtime_guard <<- TRUE
+      if (guard) {
+        h$has_runtime_guard <- TRUE
+      }
       invisible()
     }
-    capture_contains_runtime_guard <- function() captured_runtime_guard
-    list2env(
-      list(
-        defer_errors = defer_errors,
-        emit = capture_emit,
-        allocation_guard_at_point = allocation_guard_at_point,
-        declare_tmp = declare_tmp,
-        declare_tmp_at_point = capture_declare_tmp_at_point,
-        render = capture_render,
-        has_code = capture_has_code,
-        mark_runtime_guard = capture_mark_runtime_guard,
-        contains_runtime_guard = capture_contains_runtime_guard,
-        capture = capture,
-        capture_block = capture_block
-      ),
-      parent = emptyenv()
-    )
-  }
 
-  capture_block <- function() {
-    new_hoist(ensure_block_scope())
-  }
-
-  render <- function(code) {
-    code <- str_split_lines(code)
-    if (is_empty()) {
-      return(str_flatten_lines(code))
-    }
-
-    stmts <- str_split_lines(hoisted, code)
-
-    if (has_block()) {
-      block_vars <- scope_vars(block_scope)
-      decls <- emit_decls(block_vars, block_scope)
-      prologue_vars <- keep(
-        block_vars,
-        \(var) !var@name %in% point_allocated
-      )
-      allocs <- block_tmp_allocation_lines(prologue_vars, block_scope)
-      if (length(allocs)) {
-        stmts <- c(allocs, stmts)
+    h$declare_tmp_at_point <- function(mode, dims, logical_as_int = FALSE) {
+      var <- declare_tmp(mode, dims, logical_as_int)
+      if (block_tmp_allocatable(var, block_scope)) {
+        point_allocated <<- c(point_allocated, var@name)
+        h$emit(glue("allocate({var@name}({dims2f(var@dims, block_scope)}))"))
       }
-      return(str_flatten_lines(emit_block(decls, stmts)))
+      var
     }
 
-    str_flatten_lines(stmts)
+    h$is_empty <- function() {
+      !length(lines) && (!owns_block || is.null(block_scope))
+    }
+
+    h$render <- function(code = character()) {
+      stmts <- str_split_lines(lines, code)
+      if (owns_block && !is.null(block_scope)) {
+        stmts <- render_block(stmts)
+      }
+      str_flatten_lines(stmts)
+    }
+
+    h$replay_into <- function(target, code = character()) {
+      target$emit(h$render(code), guard = h$has_runtime_guard)
+    }
+
+    h$capture <- new_buffer
+    # A branch with a shorter lifetime needs its own declarations. Its
+    # diagnostic policy comes from the enclosing procedure, as for a statement.
+    h$capture_block <- function() new_hoist(ensure_block_scope())
+    h
   }
 
-  list2env(
-    list(
-      defer_errors = defer_errors,
-      emit = emit,
-      allocation_guard_at_point = allocation_guard_at_point,
-      declare_tmp = declare_tmp,
-      declare_tmp_at_point = declare_tmp_at_point,
-      is_empty = is_empty,
-      render = render,
-      mark_runtime_guard = mark_runtime_guard,
-      contains_runtime_guard = contains_runtime_guard,
-      capture = capture,
-      capture_block = capture_block
-    ),
-    parent = emptyenv()
-  )
+  new_buffer(owns_block = TRUE)
 }
 
 # Materialize `code` into a hoisted temporary and return the temporary.
@@ -245,29 +182,21 @@ finish_captured_operand <- function(operand, captured_hoist, hoist) {
     inherits(hoist, "environment")
   )
 
-  if (captured_hoist$contains_runtime_guard()) {
-    hoist$mark_runtime_guard()
-  }
-
-  if (!inherits(operand@value, Variable)) {
-    if (captured_hoist$has_code()) {
-      hoist$emit(captured_hoist$render(character()))
-    }
-    return(operand)
-  }
-
-  if (grepl("unif_rand()", as.character(operand), fixed = TRUE)) {
+  if (
+    inherits(operand@value, Variable) &&
+      grepl("unif_rand()", as.character(operand), fixed = TRUE)
+  ) {
     tmp <- hoist$declare_tmp(
       mode = operand@value@mode,
       dims = operand@value@dims,
       logical_as_int = logical_as_int(operand@value) &&
         !isTRUE(operand@logical_booleanized)
     )
-    hoist$emit(captured_hoist$render(glue("{tmp@name} = {operand}")))
+    captured_hoist$replay_into(hoist, glue("{tmp@name} = {operand}"))
     return(Fortran(tmp@name, tmp))
   }
-  if (captured_hoist$has_code()) {
-    hoist$emit(captured_hoist$render(character()))
+  if (!captured_hoist$is_empty()) {
+    captured_hoist$replay_into(hoist)
   }
   operand
 }
@@ -278,7 +207,9 @@ preserve_captured_errors <- function(expr, captured_hoist, hoist) {
     error = function(error) {
       # The lazy branch owns the diagnostic, but earlier operand effects
       # must reach that branch before the error is propagated.
-      finish_captured_operand(Fortran(""), captured_hoist, hoist)
+      if (!captured_hoist$is_empty()) {
+        captured_hoist$replay_into(hoist)
+      }
       stop(error)
     }
   )
@@ -310,7 +241,7 @@ lower_r2f_operand_in_order <- function(
     captured_hoist,
     hoist
   )
-  if (reject_runtime_guard && captured_hoist$contains_runtime_guard()) {
+  if (reject_runtime_guard && captured_hoist$has_runtime_guard) {
     stop(runtime_guard_message, call. = FALSE)
   }
   finish_captured_operand(operand, captured_hoist, hoist)
