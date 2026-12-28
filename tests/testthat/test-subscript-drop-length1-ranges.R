@@ -157,6 +157,29 @@ test_that("a fixed count in a loop still drops the selected axis", {
   expect_quick_identical(fn, matrix(as.double(1:6), 3))
 })
 
+test_that("a stored singleton and seq_along it both drop their axes", {
+  fn <- function(x) {
+    declare(type(x = double(NA, NA, NA)))
+    idx <- 2:2
+    x[seq_along(idx), idx, , drop = TRUE]
+  }
+
+  expect_quick_identical(fn, array(as.double(1:12), c(3, 2, 2)))
+})
+
+test_that("stored and reversed singleton sequences keep their rank on replacement", {
+  fn <- function(x, row) {
+    declare(type(x = double(3, 2)), type(row = double(1, 2)))
+    idx <- 2L:2L
+    x[idx, ] <- row
+    x[rev(1:1), ] <- row
+    x
+  }
+
+  expect_quick_identical(fn, list(matrix(0, 3, 2), matrix(c(4, 7), 1)))
+  expect_translation_snapshots(fn)
+})
+
 test_that("separate calls in a range can select more than one row", {
   fn <- function(x, delta) {
     declare(type(x = double(NA, NA)), type(delta = integer(1)))

@@ -65,7 +65,7 @@ r2f_handlers[["stop"]] <- function(args, scope = NULL, ...) {
 
 r2f_handlers[["("]] <- function(args, scope, ...) {
   x <- r2f(args[[1L]], scope, ...)
-  Fortran(glue("({x})"), x@value)
+  Fortran(glue("({x})"), x@value, scalar_index = x@scalar_index)
 }
 
 r2f_handlers[["$"]] <- function(args, scope, ..., hoist = NULL) {

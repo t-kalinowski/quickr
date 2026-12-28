@@ -340,7 +340,7 @@ seq_like_r2f <- function(
       if (is.null(x@value)) {
         stop("seq_along() argument must have a value")
       }
-      len_expr <- value_length_expr(x@value)
+      len_expr <- defuse_numeric_literals(value_length_expr(x@value))
       end <- if (passes_as_scalar(x@value)) "1" else glue("size({x})")
       list(
         from = Fortran("1", Variable("integer")),
@@ -384,12 +384,14 @@ seq_like_r2f <- function(
   if (is.null(len_expr) || is_scalar_na(len_expr)) {
     len_expr <- NA_integer_
   }
-  val <- Variable("integer", list(len_expr))
-  if (context == "value" && passes_as_scalar(val)) {
-    # A length-one vector uses a scalar expression. Keep its true length
-    # visible through parentheses, rev() and other value consumers.
-    return(Fortran(as.character(cast_subscript_to_integer(from)), val))
+  if (context == "value" && dim_is_one(len_expr)) {
+    # Keep a vector for assignment and a scalar for reads that drop
+    # the axis. A literal 1 in a declaration denotes scalar storage.
+    idx <- as.character(cast_subscript_to_integer(from))
+    val <- Variable("integer", list(call("+", 0L, 1L)))
+    return(Fortran(glue("[{idx}]"), val, scalar_index = idx))
   }
+  val <- Variable("integer", list(len_expr))
 
   if (isTRUE(reversed)) {
     last <- glue("{from} + (({to} - {from}) / {by}) * {by}")

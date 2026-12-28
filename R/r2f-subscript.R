@@ -189,16 +189,28 @@ r2f_handlers[["["]] <- function(
       },
       integer0 = ,
       integer1 = {
+        scalar <- drop || var@value@rank == 1L
+        idx <- subscript@scalar_index
         if (!passes_as_scalar(subscript@value)) {
-          return(subscript)
+          # A stored or wrapped sequence can have vector storage even
+          # when its extent is a constant expression equal to one.
+          if (
+            !scalar ||
+              !dim_is_one(defuse_numeric_literals(subscript@value@dims[[1L]]))
+          ) {
+            return(subscript)
+          }
+          idx <- idx %||% glue("{hoist_unless_name(subscript, hoist)}(1_c_int)")
         }
-        if (drop || var@value@rank == 1L) {
+        if (scalar) {
           # A scalar index still selects a length-one vector when a
           # deferred vector receives x[i, drop = FALSE].
-          idx <- subscript@scalar_index %||% as.character(subscript)
-          return(Fortran(idx, Variable("integer", 1L)))
+          return(Fortran(
+            idx %||% as.character(subscript),
+            Variable("integer", 1L)
+          ))
         }
-        if (is.null(subscript@scalar_index)) {
+        if (is.null(idx)) {
           # Both integer literals and integer(1) arguments are Fortran scalars.
           idx <- hoist_unless_name(subscript, hoist)
           return(Fortran(glue("{idx}:{idx}"), Variable("integer", 1)))
