@@ -143,7 +143,7 @@ seq_like_length_expr <- function(from, to, by = NULL, scope = NULL) {
   }
   # The wrapper sees the original arguments. A reassigned bound can
   # only size a local array, via Fortran assignment.
-  for (name in dimension_symbols(len)) {
+  for (name in all.vars(len)) {
     var <- get0(name, scope)
     if (
       inherits(var, Variable) &&

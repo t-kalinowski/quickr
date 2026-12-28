@@ -42,6 +42,15 @@ test_that("a modified range bound cannot size a returned slice", {
   expect_error(quick(reversed), message)
 })
 
+test_that("a range bound can include an omitted subscript", {
+  fn <- function(x, y) {
+    declare(type(x = double(NA, NA)), type(y = integer(NA, NA)))
+    sum(x[1L:max(y[, 1L]), ])
+  }
+
+  expect_quick_identical(fn, list(matrix(as.double(1:6), 3), matrix(1:2, 2)))
+})
+
 test_that("drop = FALSE keeps a row selected by a scalar argument", {
   fn <- function(x, i) {
     declare(type(x = double(NA, NA)), type(i = integer(1)))
