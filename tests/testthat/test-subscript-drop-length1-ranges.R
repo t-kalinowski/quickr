@@ -128,6 +128,35 @@ test_that("reassigned counts determine the number of selected rows", {
   expect_translation_snapshots(fn)
 })
 
+test_that("a loop can change the count after a slice", {
+  fn <- function(x) {
+    declare(type(x = double(3, 2)))
+    n <- 1L
+    out <- numeric(3)
+    for (i in 1L:3L) {
+      out[i] <- sum(x[seq_len(n), ]) + sum(x[rep.int(2L, n), ])
+      n <- n + 1L
+    }
+    out
+  }
+
+  expect_quick_identical(fn, matrix(as.double(1:6), 3))
+})
+
+test_that("a fixed count in a loop still drops the selected axis", {
+  fn <- function(x) {
+    declare(type(x = double(3, 2)))
+    n <- 1L
+    out <- numeric(2)
+    for (i in 1:2) {
+      out <- x[seq_len(n), ] + out
+    }
+    out
+  }
+
+  expect_quick_identical(fn, matrix(as.double(1:6), 3))
+})
+
 test_that("separate calls in a range can select more than one row", {
   fn <- function(x, delta) {
     declare(type(x = double(NA, NA)), type(delta = integer(1)))

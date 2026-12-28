@@ -179,8 +179,40 @@ dimension_symbols <- function(dim) {
   }
 }
 
-r2size <- function(r, scope, sequence_count = FALSE) {
-  resolve <- function(x) r2size(x, scope, sequence_count)
+# In a loop or a local function, a later write can reach this use on
+# the next iteration or call. Only trust a local's initializer if it
+# is the sole write. Count nested writes conservatively, including <<-.
+sequence_count_is_stable <- function(name, var, scope, calls) {
+  if (var@modified) {
+    return(FALSE)
+  }
+  repeated <- scope_is_closure(scope) ||
+    any(calls %in% c("for", "while", "repeat"))
+  if (var@is_arg || !repeated) {
+    return(TRUE)
+  }
+
+  writes <- function(e) {
+    if (!is.call(e)) {
+      return(0L)
+    }
+    target <- NULL
+    if (
+      is.symbol(e[[1L]]) &&
+        as.character(e[[1L]]) %in% c("<-", "=", "<<-", "for")
+    ) {
+      target <- e[[2L]]
+      if (is_call(target, quote(`[`))) target <- target[[2L]]
+    }
+    as.integer(identical(target, name)) +
+      sum(vapply(as.list(e)[-1L], writes, integer(1L)))
+  }
+  owner <- scope_variable_binding(as.character(name), scope)$scope
+  writes(body(scope_closure(owner))) == 1L
+}
+
+r2size <- function(r, scope, sequence_calls = NULL) {
+  resolve <- function(x) r2size(x, scope, sequence_calls)
   sanitize_dim <- function(dim) {
     if (is.symbol(dim) || is.call(dim)) {
       return(resolve(dim))
@@ -221,10 +253,12 @@ r2size <- function(r, scope, sequence_count = FALSE) {
         if (!identical(var@mode, "integer") || !passes_as_scalar(var)) {
           warning("size is not an integer:", as.character(r))
         }
-        # @r records the initializer. After reassignment it cannot prove
-        # that a sequence still selects just one element. A sequence
-        # supplies its runtime length. Scalar fills need a size to allocate.
-        if (sequence_count && var@modified) {
+        # A sequence supplies its runtime length. Scalar fills still
+        # need a size to allocate.
+        if (
+          !is.null(sequence_calls) &&
+            !sequence_count_is_stable(r, var, scope, sequence_calls)
+        ) {
           return(NA_integer_)
         }
         if ((var@is_arg && !var@modified) || identical(var@r, r)) {

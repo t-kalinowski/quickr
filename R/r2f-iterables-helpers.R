@@ -323,7 +323,7 @@ seq_like_r2f <- function(
       if (n@value@mode != "integer" || !passes_as_scalar(n@value)) {
         stop("seq_len() expects an integer scalar")
       }
-      len_expr <- r2size(info$n, scope, sequence_count = TRUE)
+      len_expr <- r2size(info$n, scope, sequence_calls = list(...)$calls)
       if (is_scalar_na(len_expr)) {
         len_expr <- NA_integer_
       }
