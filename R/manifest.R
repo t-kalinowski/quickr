@@ -276,9 +276,11 @@ emit_decl_line <- function(
 
   dims <- if (passes_as_scalar(var)) {
     NULL
-  } else if (block_allocatable) {
-    sprintf("(%s)", str_flatten_commas(rep(":", var@rank)))
-  } else if (assumed_shape) {
+  } else if (
+    block_allocatable ||
+      assumed_shape ||
+      (allow_allocatable && is_deferred_local(var))
+  ) {
     sprintf("(%s)", str_flatten_commas(rep(":", var@rank)))
   } else {
     dims2f(var@dims, scope) |> str_flatten_commas() |> sprintf(fmt = "(%s)")
@@ -389,9 +391,9 @@ r2f.scope <- function(scope, include_errors = FALSE) {
       dims2f(var@dims, scope) |> str_flatten_commas() |> sprintf(fmt = "(%s)")
     }
 
-    # In subroutines, locals declared with unspecified dims (NA -> `a__dim_*`)
-    # are emitted as deferred-shape allocatables and rely on implicit allocation.
-    if (is.null(intent) && !is.null(dims) && has_self_size_dims(var)) {
+    # An allocatable local needs a colon for every axis, even if only
+    # one extent is unknown. Assignment supplies its shape.
+    if (is.null(intent) && !is.null(dims) && is_deferred_local(var)) {
       dims <- sprintf("(%s)", str_flatten_commas(rep(":", var@rank)))
     }
 

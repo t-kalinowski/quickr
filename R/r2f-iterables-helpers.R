@@ -326,6 +326,16 @@ seq_like_r2f <- function(
   len_expr <- state$len_expr
   omit_step <- state$omit_step
 
+  # Identical calls can yield different bounds. Separate temporaries
+  # mean we cannot infer a singleton range from the R expressions.
+  if (
+    is.call(info$from) &&
+      identical(info$from, info$to) &&
+      !identical(as.character(from), as.character(to))
+  ) {
+    len_expr <- NA_integer_
+  }
+
   context <- context %||% r2f_iterable_context(list(...)$calls)
   if (is.null(context)) {
     context <- "value"

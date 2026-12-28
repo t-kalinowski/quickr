@@ -65,6 +65,22 @@ test_that("subscript drop=TRUE drops length-1 ranges like 1:1", {
   expect_quick_identical(fn, list(x))
 })
 
+test_that("separate calls in a range can select more than one row", {
+  fn <- function(x) {
+    declare(type(x = double(NA, NA)))
+    calls <- 0L
+    row_index <- function() {
+      calls <<- calls + 1L
+      calls
+    }
+    rows <- x[row_index():row_index(), ]
+    sum(rows) + calls
+  }
+
+  expect_quick_identical(fn, list(matrix(as.double(1:6), 3, 2)))
+  expect_translation_snapshots(fn)
+})
+
 test_that("subset assignment preserves length-1 range rank on the LHS", {
   fn <- function() {
     declare({

@@ -285,3 +285,109 @@
         return out_;
       }
 
+# separate calls in a range can select more than one row
+
+    Code
+      fn
+    Output
+      function(x) {
+          declare(type(x = double(NA, NA)))
+          calls <- 0L
+          row_index <- function() {
+            calls <<- calls + 1L
+            calls
+          }
+          rows <- x[row_index():row_index(), ]
+          sum(rows) + calls
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, out_, x__dim_1_, x__dim_2_) bind(c)
+        use iso_c_binding, only: c_double, c_int
+        implicit none
+      
+        ! manifest start
+        ! sizes
+        integer(c_int), intent(in), value :: x__dim_1_
+        integer(c_int), intent(in), value :: x__dim_2_
+      
+        ! args
+        real(c_double), intent(in) :: x(x__dim_1_, x__dim_2_)
+        real(c_double), intent(out) :: out_
+      
+        ! locals
+        integer(c_int) :: calls
+        real(c_double), allocatable :: rows(:, :)
+        ! manifest end
+      
+      
+        calls = 0_c_int
+      
+        block
+          integer(c_int) :: btmp1_
+          integer(c_int) :: btmp2_
+      
+          call row_index(btmp1_)
+          call row_index(btmp2_)
+          rows = x(btmp1_:btmp2_:sign(1, btmp2_-btmp1_), :)
+        end block
+        out_ = (sum(rows) + calls)
+      
+        contains
+          subroutine row_index(res)
+            use iso_c_binding, only: c_int
+            implicit none
+      
+            integer(c_int), intent(out) :: res
+      
+            calls = (calls + 1_c_int)
+            res = calls
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const double* const x__,
+        double* const out___,
+        const R_len_t x__dim_1_,
+        const R_len_t x__dim_2_);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const double* const x__ = REAL(x);
+        const int* const x__dim_ = ({
+        SEXP dim_ = Rf_getAttrib(x, R_DimSymbol);
+        if (Rf_length(dim_) != 2) Rf_error(
+          "x must be a 2D-array, but length(dim(x)) is %i",
+          (int) Rf_length(dim_));
+        INTEGER(dim_);});
+        const int x__dim_1_ = x__dim_[0];
+        const int x__dim_2_ = x__dim_[1];
+        
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        fn(
+          x__,
+          out___,
+          x__dim_1_,
+          x__dim_2_);
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
