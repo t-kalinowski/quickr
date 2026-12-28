@@ -189,7 +189,7 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
   iterable_info <- r2f_unwrap_for_iterable(iterable)
   iterable_unwrapped <- iterable_info$iterable
   iterable_reversed <- isTRUE(iterable_info$reversed)
-  parallel <- take_pending_parallel(scope)
+  parallel <- take_parallel(hoist)
 
   # Value iteration: `for (x in foo) { ... }`
   if (is.symbol(iterable_unwrapped)) {

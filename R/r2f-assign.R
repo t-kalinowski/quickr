@@ -189,7 +189,7 @@ register_r2f_handler(
 
     # Targeted higher-order lowering: `out <- sapply(seq_along(x), f)`
     if (is_sapply_call(rhs)) {
-      parallel <- take_pending_parallel(scope)
+      parallel <- take_parallel(hoist)
       out <- compile_sapply_assignment(name, rhs, scope, hoist, parallel)
       require_local_assignment_allocation(name, scope)
       return(out)

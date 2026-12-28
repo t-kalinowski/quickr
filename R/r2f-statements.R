@@ -4,12 +4,22 @@
 compile_statements <- function(stmts, scope, ..., require_void = TRUE) {
   code <- vector("list", length(stmts))
   value <- NULL
+  parallel <- NULL
   for (i in seq_along(stmts)) {
     stmt <- stmts[[i]]
+    # Only this sequence can carry a directive across declarations. A
+    # nested branch or loop body starts its own sequence with none pending.
     h <- new_hoist(scope)
+    h$parallel <- parallel
     result <- tryCatch(
       {
-        check_pending_parallel_target(stmt, scope)
+        if (
+          !is.null(parallel) &&
+            !is_call(stmt, "declare") &&
+            !is_parallel_target_stmt(stmt)
+        ) {
+          stop_parallel_target()
+        }
         out <- r2f(stmt, scope, ..., hoist = h, needs_value = FALSE)
         if (require_void && !is.null(out@value)) {
           stop(
@@ -43,8 +53,11 @@ compile_statements <- function(stmts, scope, ..., require_void = TRUE) {
       code[[i]] <- h$render(result)
       value <- result@value
     }
+    parallel <- h$parallel
   }
-  check_pending_parallel_consumed(scope)
+  if (!is.null(parallel)) {
+    stop_parallel_target()
+  }
   list(code = str_flatten_lines(code), value = value, error = NULL)
 }
 
