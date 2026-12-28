@@ -983,7 +983,6 @@ match_closure_call_args <- function(
   }
 
   list(
-    call_expr = call_expr,
     args_expr = args_expr,
     args_scopes = args_scopes,
     default_names = default_names,
@@ -995,50 +994,73 @@ match_closure_call_args <- function(
   )
 }
 
-closure_call_inputs <- function(args_f, args_present, formal_vars) {
-  stopifnot(is.list(args_f), is.logical(args_present), is.list(formal_vars))
-  formal_names <- names(formal_vars) %||% character()
-  if (!length(formal_names)) {
-    return(list(args = character(), use_keywords = FALSE))
-  }
-  present_names <- formal_names[args_present[formal_names]]
-  use_keywords <- any(!args_present)
-  if (!length(present_names)) {
-    return(list(args = character(), use_keywords = use_keywords))
-  }
-  if (use_keywords) {
-    args <- map_chr(present_names, function(nm) {
-      dummy_name <- formal_vars[[nm]]@name %||% nm
-      glue("{dummy_name} = {args_f[[nm]]}")
-    })
-  } else {
-    args <- unname(args_f[present_names])
-  }
-  list(args = args, use_keywords = use_keywords)
-}
-
-compile_local_closure_proc <- function(
-  proc_name,
-  closure_obj,
+compile_direct_closure <- function(
+  closure,
+  call_info,
   scope,
-  formal_vars,
+  hoist,
   res_var,
-  allow_void_return = FALSE,
-  forbid_superassign = character(),
-  optional_args = character(),
-  defer_errors = FALSE
+  require_value
 ) {
   proc <- compile_internal_subroutine(
-    proc_name,
-    closure_obj,
-    formal_vars = formal_vars,
+    closure@name,
+    closure,
+    formal_vars = call_info$formal_vars,
     res_var = res_var,
-    allow_void_return = allow_void_return,
-    forbid_superassign = forbid_superassign,
-    optional_args = optional_args,
-    defer_errors = defer_errors
+    allow_void_return = !require_value || hoist$defer_errors,
+    optional_args = call_info$optional_args,
+    defer_errors = hoist$defer_errors
   )
-  scope_register_call(scope, proc)
+  proc <- scope_register_call(scope, proc)
+  check_closure_argument_timing(call_info, proc)
+
+  if (is.null(proc$res_var) && require_value) {
+    # In a lazy branch the call must run before the missing-value error.
+    hoist$emit(emit_closure_call(proc, call_info, scope, hoist))
+    stop("local closure does not return a value", call. = FALSE)
+  }
+  if (!is.null(proc$res_var) && is.null(proc$res_var@mode)) {
+    stop("internal error: could not infer closure return type")
+  }
+  proc
+}
+
+# Omission of any optional dummy requires keyword arguments, including
+# the result dummy. A failed call must return before copying an output.
+emit_closure_call <- function(
+  proc,
+  call_info,
+  scope,
+  hoist,
+  result = NULL,
+  post = NULL
+) {
+  present <- call_info$formal_names[call_info$args_present]
+  keywords <- any(!call_info$args_present)
+  args <- if (keywords) {
+    map_chr(present, function(name) {
+      dummy <- call_info$formal_vars[[name]]@name
+      glue("{dummy} = {call_info$args_f[[name]]}")
+    })
+  } else {
+    unname(call_info$args_f[present])
+  }
+  if (!is.null(result)) {
+    if (keywords) {
+      result <- glue("{proc$res_var@name} = {result}")
+    }
+    args <- c(args, result)
+  }
+  code <- str_flatten_lines(
+    glue("call {proc$name}({str_flatten_commas(args)})"),
+    quickr_error_return_if_set(scope, uses_errors = proc$uses_errors),
+    post
+  )
+  if (!is.null(proc$error)) {
+    hoist$emit(code)
+    stop(proc$error)
+  }
+  code
 }
 
 compile_closure_call <- function(
@@ -1066,68 +1088,26 @@ compile_closure_call <- function(
     ...,
     hoist = hoist
   )
-  args_f <- call_info$args_f
-  formal_vars <- call_info$formal_vars
-  optional_args <- call_info$optional_args
-  args_present <- call_info$args_present
-
   last_expr <- last(closure_statements(closure_obj@fun))
-  defer_errors <- hoist$defer_errors
-  if (is.null(last_expr) && position == "value" && !defer_errors) {
+  if (is.null(last_expr) && position == "value" && !hoist$defer_errors) {
     stop("local closure calls that return `NULL` cannot be used as values")
   }
 
-  proc <- compile_local_closure_proc(
-    closure_obj@name,
+  proc <- compile_direct_closure(
     closure_obj,
+    call_info,
     scope,
-    formal_vars = formal_vars,
+    hoist,
     res_var = if (is.null(last_expr)) NULL else Variable(),
-    allow_void_return = position != "value" || defer_errors,
-    optional_args = optional_args,
-    defer_errors = defer_errors
+    require_value = position == "value"
   )
-  check_closure_argument_timing(call_info, proc)
-
-  if (is.null(proc$res_var)) {
-    inputs <- closure_call_inputs(args_f, args_present, formal_vars)
-    call_args <- inputs$args
-    call_stmt <- str_flatten_lines(
-      glue("call {proc$name}({str_flatten_commas(call_args)})"),
-      quickr_error_return_if_set(scope, uses_errors = proc$uses_errors)
-    )
-    if (position == "value") {
-      hoist$emit(call_stmt)
-      stop("local closure does not return a value", call. = FALSE)
-    }
-    return(Fortran(call_stmt))
-  }
-
   res_var <- proc$res_var
-  if (is.null(res_var@mode)) {
-    stop("internal error: could not infer closure return type")
+  if (is.null(res_var)) {
+    return(Fortran(emit_closure_call(proc, call_info, scope, hoist)))
   }
 
   tmp <- hoist$declare_tmp(mode = res_var@mode, dims = res_var@dims)
-  inputs <- closure_call_inputs(args_f, args_present, formal_vars)
-  call_args <- inputs$args
-  res_arg <- if (inputs$use_keywords) {
-    glue("{proc$res_var@name} = {tmp@name}")
-  } else {
-    tmp@name
-  }
-  call_args <- c(call_args, res_arg)
-  call_stmt <- glue("call {proc$name}({str_flatten_commas(call_args)})")
-  call_stmt <- str_flatten_lines(
-    call_stmt,
-    quickr_error_return_if_set(scope, uses_errors = proc$uses_errors)
-  )
-
-  if (!is.null(proc$error)) {
-    hoist$emit(call_stmt)
-    stop(proc$error)
-  }
-
+  call_stmt <- emit_closure_call(proc, call_info, scope, hoist, tmp@name)
   if (position != "statement") {
     hoist$emit(call_stmt)
     Fortran(tmp@name, tmp)
@@ -1139,22 +1119,11 @@ compile_closure_call <- function(
 compile_closure_call_assignment <- function(
   target_name,
   call_expr,
+  closure_obj,
   scope,
   ...,
   hoist
 ) {
-  stopifnot(
-    is_string(target_name),
-    is.call(call_expr),
-    is.symbol(call_expr[[1L]])
-  )
-
-  closure_name <- as.character(call_expr[[1L]])
-  closure_obj <- scope[[closure_name]]
-  if (!inherits(closure_obj, LocalClosure)) {
-    stop("internal error: expected a LocalClosure")
-  }
-
   target_var <- get0(target_name, scope)
   target_exists <- inherits(target_var, Variable)
   target_fortran_name <- if (target_exists) {
@@ -1163,8 +1132,9 @@ compile_closure_call_assignment <- function(
     assignment_fortran_name(target_name, scope)
   }
 
-  defer_errors <- hoist$defer_errors
-  if (is.null(last(closure_statements(closure_obj@fun))) && !defer_errors) {
+  if (
+    is.null(last(closure_statements(closure_obj@fun))) && !hoist$defer_errors
+  ) {
     stop("local closure calls that return `NULL` cannot be assigned")
   }
   call_info <- match_closure_call_args(
@@ -1174,11 +1144,6 @@ compile_closure_call_assignment <- function(
     ...,
     hoist = hoist
   )
-  args_expr <- call_info$args_expr
-  args_f <- call_info$args_f
-  formal_vars <- call_info$formal_vars
-  optional_args <- call_info$optional_args
-  args_present <- call_info$args_present
 
   res_var <- if (target_exists) {
     out <- Variable(
@@ -1195,30 +1160,16 @@ compile_closure_call_assignment <- function(
     Variable(is_return = target_name %in% scope_state(scope)$return_names)
   }
 
-  proc <- compile_local_closure_proc(
-    closure_name,
+  proc <- compile_direct_closure(
     closure_obj,
+    call_info,
     scope,
-    formal_vars = formal_vars,
-    res_var = res_var,
-    optional_args = optional_args,
-    allow_void_return = defer_errors,
-    defer_errors = defer_errors
+    hoist,
+    res_var,
+    require_value = TRUE
   )
-  check_closure_argument_timing(call_info, proc)
-  if (is.null(proc$res_var)) {
-    inputs <- closure_call_inputs(args_f, args_present, formal_vars)
-    hoist$emit(str_flatten_lines(
-      glue("call {proc$name}({str_flatten_commas(inputs$args)})"),
-      quickr_error_return_if_set(scope, uses_errors = proc$uses_errors)
-    ))
-    stop("local closure does not return a value", call. = FALSE)
-  }
   if (!target_exists) {
     inferred_res_var <- proc$res_var
-    if (is.null(inferred_res_var@mode)) {
-      stop("internal error: could not infer closure return type")
-    }
     target_var <- Variable(
       mode = inferred_res_var@mode,
       dims = inferred_res_var@dims,
@@ -1229,12 +1180,12 @@ compile_closure_call_assignment <- function(
     scope[[target_name]] <- target_var
   }
 
-  arg_reads_target <- any(map_lgl(args_expr, function(e) {
+  arg_reads_target <- any(map_lgl(call_info$args_expr, function(e) {
     any(all.vars(e, functions = FALSE) == target_name)
   }))
 
   res_target <- target_fortran_name
-  post <- character()
+  post <- ""
   if (arg_reads_target) {
     tmp <- hoist$declare_tmp(
       mode = target_var@mode,
@@ -1245,31 +1196,12 @@ compile_closure_call_assignment <- function(
     post <- glue("{target_fortran_name} = {res_target}")
   }
 
-  inputs <- closure_call_inputs(args_f, args_present, formal_vars)
-  res_arg <- if (inputs$use_keywords) {
-    glue("{proc$res_var@name} = {res_target}")
-  } else {
-    res_target
-  }
-  call_args <- c(inputs$args, res_arg)
-
   if (target_exists) {
     target_var@modified <- TRUE
     scope[[target_name]] <- target_var
   }
 
-  out <- Fortran(glue(
-    "
-    call {proc$name}({str_flatten_commas(call_args)})
-    {quickr_error_return_if_set(scope, uses_errors = proc$uses_errors)}
-    {str_flatten_lines(post)}
-    "
-  ))
-  if (!is.null(proc$error)) {
-    hoist$emit(out)
-    stop(proc$error)
-  }
-  out
+  Fortran(emit_closure_call(proc, call_info, scope, hoist, res_target, post))
 }
 
 compile_sapply_assignment <- function(
