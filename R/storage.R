@@ -81,6 +81,9 @@ subroutine_local_allocatable <- function(
   as.numeric(n_elements) * var_storage_bytes(var) > max_stack_bytes
 }
 
+# Keep small, fixed temporaries as automatic arrays. Flang uses alloca
+# for block locals even for large runtime shapes, so allocate the rest
+# explicitly on the heap.
 block_tmp_allocatable <- function(
   var,
   scope,

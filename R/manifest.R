@@ -74,18 +74,10 @@ iso_c_binding_symbols <- function(
     sort(method = "radix")
 }
 
-emit_decl_line <- function(
-  var,
-  scope,
-  intent = NULL,
-  assumed_shape = FALSE,
-  allow_allocatable = TRUE
-) {
-  stopifnot(inherits(var, Variable))
-  if (isTRUE(var@host_associated)) {
-    return(NULL)
-  }
-
+# Assumed-shape dummy arguments and deferred-shape locals both use
+# colons for their axes. Only the latter need the allocatable attribute.
+emit_decl_line <- function(var, scope, intent = NULL, shape = "explicit") {
+  stopifnot(shape %in% c("explicit", "assumed", "deferred"))
   type <- switch(
     var@mode,
     double = "real(c_double)",
@@ -96,36 +88,23 @@ emit_decl_line <- function(
     stop("unrecognized kind: ", format(var))
   )
 
-  # Block-scoped temporaries are explicitly marked allocatable so we can
-  # allocate them on the heap rather than relying on compiler defaults.
-  # GFortran already heap-allocates large/unknown-size locals implicitly,
-  # but flang lowers block locals to `alloca` and will stack-allocate even
-  # large runtime shapes, which can segfault under typical stack limits.
-  # We keep small, fixed-size temps (<= 16 elements) as automatic arrays
-  # to avoid allocation overhead and leave those to the compiler.
-  block_allocatable <- allow_allocatable && block_tmp_allocatable(var, scope)
-
-  dims <- if (passes_as_scalar(var)) {
-    NULL
-  } else if (block_allocatable) {
-    sprintf("(%s)", str_flatten_commas(rep(":", var@rank)))
-  } else if (assumed_shape) {
-    sprintf("(%s)", str_flatten_commas(rep(":", var@rank)))
-  } else {
-    dims2f(var@dims, scope) |> str_flatten_commas() |> sprintf(fmt = "(%s)")
+  dims <- if (!passes_as_scalar(var)) {
+    axes <- switch(
+      shape,
+      explicit = dims2f(var@dims, scope),
+      assumed = ,
+      deferred = str_flatten_commas(rep(":", var@rank))
+    )
+    sprintf("(%s)", axes)
   }
-
-  allocatable <- if (block_allocatable) {
-    "allocatable"
-  } else if (
-    allow_allocatable &&
-      !assumed_shape &&
-      !is.null(dims) &&
-      grepl(":", dims, fixed = TRUE)
+  allocatable <- if (
+    shape != "assumed" && !is.null(dims) && grepl(":", dims, fixed = TRUE)
   ) {
+    if (identical(intent, "intent(in out)")) {
+      stop("all input and output vars must have a fully defined shape")
+    }
     "allocatable"
   }
-
   name <- var@name
   comment <- if (var@mode == "logical") " ! logical"
 
@@ -135,29 +114,11 @@ emit_decl_line <- function(
   )
 }
 
-emit_decls <- function(
-  vars,
-  scope,
-  intents = NULL,
-  assumed_shape = FALSE,
-  allow_allocatable = TRUE
-) {
-  stopifnot(is.list(vars))
-  if (is.null(intents)) {
-    intents <- rep(list(NULL), length(vars))
-    names(intents) <- names(vars)
-  }
-  Map(
-    f = emit_decl_line,
-    var = vars,
-    intent = intents,
-    MoreArgs = list(
-      scope = scope,
-      assumed_shape = assumed_shape,
-      allow_allocatable = allow_allocatable
-    )
-  ) |>
-    unlist(use.names = FALSE)
+emit_local_decls <- function(vars, scope) {
+  map_chr(vars, function(var) {
+    shape <- if (block_tmp_allocatable(var, scope)) "deferred" else "explicit"
+    emit_decl_line(var, scope, shape = shape)
+  })
 }
 
 emit_block <- function(decls, stmts) {
@@ -172,136 +133,91 @@ emit_block <- function(decls, stmts) {
   ))
 }
 
-r2f.scope <- function(scope, include_errors = FALSE) {
-  return_var_names <- unname(scope_return_var_names(scope))
-  vars <- scope_vars(scope)
-
-  local_allocs <- character()
-  vars <- lapply(vars, function(var) {
-    r_name <- var@r_name %||% var@name
-    intent_in <- r_name %in% names(formals(scope_closure(scope)))
-    intent_out <-
-      (r_name %in% return_var_names) ||
-      (intent_in && var@modified)
-
-    intent <-
-      if (intent_in && intent_out) {
-        "intent(in out)"
-      } else if (intent_in) {
-        "intent(in)"
-      } else if (intent_out) {
-        "intent(out)"
-      } else {
-        NULL
-      }
-
-    type <- switch(
-      var@mode,
-      double = "real(c_double)",
-      integer = glue("integer({var@integer_kind})"),
-      complex = "complex(c_double_complex)",
-      logical = if (logical_as_int(var)) "integer(c_int)" else "logical",
-      raw = "integer(c_int8_t)",
-      stop("unrecognized kind: ", format(var))
-    )
-
-    dims <- if (passes_as_scalar(var)) {
-      NULL
-    } else {
-      dims2f(var@dims, scope) |> str_flatten_commas() |> sprintf(fmt = "(%s)")
-    }
-
-    # In subroutines, locals declared with unspecified dims (NA -> `a__dim_*`)
-    # are emitted as deferred-shape allocatables and rely on implicit allocation.
-    if (is.null(intent) && !is.null(dims) && has_self_size_dims(var)) {
-      dims <- sprintf("(%s)", str_flatten_commas(rep(":", var@rank)))
-    }
-
-    heap_local <- is.null(intent) && subroutine_local_allocatable(var, scope)
-    if (isTRUE(heap_local)) {
-      # Deferred-shape allocatable avoids large stack allocations (notably flang).
-      dims <- sprintf("(%s)", str_flatten_commas(rep(":", var@rank)))
-      if (needs_prologue_allocation(var, scope)) {
-        local_allocs <<- c(
-          local_allocs,
-          glue("allocate({var@name}({dims2f(var@dims, scope)}))")
-        )
-      }
-    }
-
-    allocatable <- if (isTRUE(heap_local)) {
-      "allocatable"
-    } else if (!is.null(dims) && grepl(":", dims, fixed = TRUE)) {
-      "allocatable"
-    }
-
-    if (intent_in && intent_out && !is.null(allocatable)) {
-      stop("all input and output vars must have a fully defined shape")
-    }
-
-    name <- var@name
-    comment <- if (var@mode == "logical") " ! logical"
-
-    glue(
-      '{str_flatten_commas(type, intent, allocatable)} :: {name}{dims}{comment}',
-      .null = ""
-    )
-  })
-
-  # vars that will be visible in the C bridge, either as an input or output
-  non_local_var_names <- unique(c(
-    names(formals(scope_closure(scope))),
-    return_var_names
-  ))
-
-  # collect all size_names; sort so non-locals are declared first.
-  size_names <- unique(unlist(lapply(non_local_var_names, function(name) {
-    var <- scope[[name]]
-    lapply(var@dims, all.names, functions = FALSE, unique = TRUE)
-  }))) |>
-    setdiff(names(formals(scope_closure(scope))))
-  if (length(names(formals(scope_closure(scope))))) {
-    formal_vars <- mget(names(formals(scope_closure(scope))), scope)
-    formal_fortran_names <- unique(map_chr(formal_vars, \(var) {
-      var@name %||% ""
-    }))
-    formal_fortran_names <- formal_fortran_names[nzchar(formal_fortran_names)]
-    size_names <- setdiff(size_names, formal_fortran_names)
-  }
-  if (is.null(size_names)) {
-    size_names <- character()
+subroutine_declaration <- function(var, scope, inputs, outputs) {
+  name <- var@r_name %||% var@name
+  input <- name %in% inputs
+  output <- name %in% outputs || (input && var@modified)
+  intent <- if (input && output) {
+    "intent(in out)"
+  } else if (input) {
+    "intent(in)"
+  } else if (output) {
+    "intent(out)"
   }
 
+  # A local declared with NA axes has no size arguments supplying its
+  # extents. Its assignment provides storage, even for a large array.
+  heap <- is.null(intent) && subroutine_local_allocatable(var, scope)
+  shape <- if (heap || (is.null(intent) && has_self_size_dims(var))) {
+    "deferred"
+  } else {
+    "explicit"
+  }
+
+  list(
+    code = emit_decl_line(var, scope, intent, shape),
+    allocation = if (heap && needs_prologue_allocation(var, scope)) {
+      glue("allocate({var@name}({dims2f(var@dims, scope)}))")
+    }
+  )
+}
+
+# Sizes supplied by a formal parameter already have an argument. Check
+# both its R name and its spelling in the generated Fortran.
+subroutine_size_names <- function(args, inputs) {
+  sizes <- unlist(
+    lapply(args, function(var) {
+      lapply(var@dims, all.names, functions = FALSE, unique = TRUE)
+    }),
+    use.names = FALSE
+  )
+  formals <- map_chr(args[inputs], \(var) var@name)
+  setdiff(sizes %||% character(), c(inputs, formals))
+}
+
+subroutine_manifest <- function(scope, include_errors) {
+  inputs <- names(formals(scope_closure(scope)))
+  outputs <- unname(scope_return_var_names(scope))
+  bindings <- scope_vars(scope)
+  args <- bindings[unique(c(inputs, outputs))]
+  size_names <- subroutine_size_names(args, inputs)
   sizes <- lapply(size_names, function(name) {
     kind <- if (endsWith(name, "_len_")) "c_ptrdiff_t" else "c_int"
     glue("integer({kind}), intent(in), value :: {name}")
   })
 
-  manifest <- compact(list(
+  vars <- lapply(bindings, subroutine_declaration, scope, inputs, outputs)
+  declarations <- map_chr(vars, \(var) var$code)
+  sections <- compact(list(
     sizes = sizes,
-    error = if (isTRUE(include_errors)) quickr_error_manifest_lines(),
-    args = vars[non_local_var_names],
-    locals = vars[setdiff(names(vars), non_local_var_names)]
+    error = if (include_errors) quickr_error_manifest_lines(),
+    args = declarations[names(args)],
+    locals = declarations[setdiff(names(vars), names(args))]
   ))
-
-  manifest <- imap(manifest, \(declarations, category) {
-    str_flatten_lines(paste("!", category), declarations)
+  manifest <- imap(sections, \(lines, category) {
+    str_flatten_lines(paste("!", category), lines)
   }) |>
     str_flatten("\n\n")
 
-  manifest <- str_flatten_lines("! manifest start", manifest, "! manifest end")
-  attr(manifest, "local_allocations") <- local_allocs
-
-  # symbols that must come in as args to the subroutine
-  # # method="radix" for locale-independent stable order.
+  # The C wrapper and Fortran entry point share this argument order.
+  # Sort size arguments independently of the current locale.
   signature <- unique(c(
-    map_chr(mget(non_local_var_names, scope), \(var) var@name),
+    map_chr(args, \(var) var@name),
     sort(size_names, method = "radix"),
-    if (isTRUE(include_errors)) quickr_error_arg_names()
+    if (include_errors) quickr_error_arg_names()
   ))
-  attr(manifest, "signature") <- signature
-
-  manifest
+  list(
+    declarations = str_flatten_lines(
+      "! manifest start",
+      manifest,
+      "! manifest end"
+    ),
+    signature = signature,
+    local_allocations = unlist(
+      lapply(vars, \(var) var$allocation),
+      use.names = FALSE
+    )
+  )
 }
 
 
