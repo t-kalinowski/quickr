@@ -27,6 +27,22 @@ test_that("declare(parallel()) and declare(omp()) parallelize loops", {
   expect_quick_identical(parallel_sapply, list(x))
 })
 
+test_that("parallel sapply needs no error handling for matching slices", {
+  fn <- function(x, y) {
+    declare(type(x = double(6)), type(y = double(6)))
+    declare(parallel())
+    out <- sapply(seq_len(3L), function(i) {
+      lo <- 2L * i - 1L
+      hi <- 2L * i
+      sum((x[lo:hi] - y[lo:hi])^2)
+    })
+    out
+  }
+  expect_translation_snapshots(fn)
+  skip_if_no_openmp()
+  expect_quick_identical(fn, list(as.double(1:6), c(2, 4, 3, 4, 9, 1)))
+})
+
 test_that("parallel loops support long short-circuit private clauses", {
   withr::local_envvar(c(OMP_NUM_THREADS = "2", OMP_THREAD_LIMIT = "2"))
   for (assignments in c(20L, 80L)) {

@@ -1,3 +1,113 @@
+# parallel sapply needs no error handling for matching slices
+
+    Code
+      fn
+    Output
+      function(x, y) {
+          declare(type(x = double(6)), type(y = double(6)))
+          declare(parallel())
+          out <- sapply(seq_len(3L), function(i) {
+            lo <- 2L * i - 1L
+            hi <- 2L * i
+            sum((x[lo:hi] - y[lo:hi])^2)
+          })
+          out
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, y, out) bind(c)
+        use iso_c_binding, only: c_double, c_int
+        implicit none
+      
+        ! manifest start
+        ! args
+        real(c_double), intent(in) :: x(6)
+        real(c_double), intent(in) :: y(6)
+        real(c_double), intent(out) :: out(3)
+      
+        ! locals
+        integer(c_int) :: tmp1_
+        ! manifest end
+      
+      
+      
+        !$omp parallel do
+        do tmp1_ = 1_c_int, 3_c_int
+          call closure1_(tmp1_, out(tmp1_))
+      
+        end do
+        !$omp end parallel do
+      
+        contains
+          subroutine closure1_(i, res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            integer(c_int), intent(in) :: i
+            real(c_double), intent(out) :: res
+            integer(c_int) :: lo
+            integer(c_int) :: hi
+      
+            lo = ((2_c_int * i) - 1_c_int)
+            hi = (2_c_int * i)
+            block
+              real(c_double) :: btmp1_
+      
+              btmp1_ = 2.0_c_double
+              res = sum((((x(lo:hi:sign(1, hi-lo)) - y(lo:hi:sign(1, hi-lo)))) ** (btmp1_)))
+            end block
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const double* const x__,
+        const double* const y__,
+        double* const out__);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        // y
+        _args = CDR(_args);
+        SEXP y = CAR(_args);
+        if (TYPEOF(y) != REALSXP) {
+          Rf_error("typeof(y) must be 'double', not '%s'", Rf_type2char(TYPEOF(y)));
+        }
+        const double* const y__ = REAL(y);
+        const R_xlen_t y__len_ = Rf_xlength(y);
+        
+        if (x__len_ != 6)
+          Rf_error("length(x) must be 6, not %0.f",
+                    (double)x__len_);
+        if (y__len_ != 6)
+          Rf_error("length(y) must be 6, not %0.f",
+                    (double)y__len_);
+        const R_xlen_t out__len_ = 3;
+        SEXP out = PROTECT(Rf_allocVector(REALSXP, out__len_));
+        double* out__ = REAL(out);
+        
+        fn(x__, y__, out__);
+        
+        UNPROTECT(1);
+        return out;
+      }
+
 # serial loop variables stay private inside parallel loops
 
     Code
