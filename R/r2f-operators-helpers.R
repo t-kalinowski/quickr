@@ -348,13 +348,13 @@ input_dimension <- function(dim, operand, axis, scope) {
 # Identical triplets select the same number of elements from either array.
 # Omitted subscripts depend on storage and have no triplet.
 section_triplet <- function(dim, operand, axis) {
-  if (!inherits(operand, Fortran) || is.null(operand@value)) {
+  # A closure result destination is a bare storage name.
+  if (!inherits(operand, Fortran)) {
     return(NULL)
   }
   value <- operand@value
-  if (is.null(axis) && value@rank != 1L) {
-    return(NULL)
-  }
+  # The guard uses NULL for vector length. A promoted singleton can
+  # refer to a different dimension from the vector's own extent.
   axis <- axis %||% 1L
   if (axis <= length(value@sections) && identical(dim, value@dims[[axis]])) {
     value@sections[[axis]]

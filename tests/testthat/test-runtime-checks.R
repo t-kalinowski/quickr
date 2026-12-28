@@ -111,6 +111,19 @@ test_that("stored slices keep their original length when the bound changes", {
   expect_error(quick(quotient)(x), "equal lengths")
 })
 
+test_that("a slice returned by sapply must fit the destination column", {
+  fn <- function(x, n) {
+    declare(type(x = double(m, k)), type(n = integer(1)))
+    out <- matrix(0, nrow(x), ncol(x))
+    out <- sapply(seq_len(ncol(x)), function(j) x[seq_len(n), j])
+    out
+  }
+  x <- matrix(as.double(1:6), 3, 2)
+  qfn <- quick(fn)
+  expect_identical(qfn(x, 3L), fn(x, 3L))
+  expect_error(qfn(x, 2L), "closure result shape does not match output shape")
+})
+
 test_that("shadowed arrays do not inherit root input dimension contracts", {
   for (body in alist(
     {
