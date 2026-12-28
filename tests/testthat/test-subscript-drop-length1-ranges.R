@@ -65,6 +65,14 @@ test_that("drop = FALSE leaves vector indexing unchanged", {
     x[, drop = FALSE]
   }
   expect_quick_identical(whole, 1L)
+
+  deferred <- function(x) {
+    declare(type(x = double(NA)), type(y = double(NA)))
+    y <- x[2L, drop = FALSE]
+    sum(y)
+  }
+  expect_quick_identical(deferred, as.double(1:3))
+  expect_translation_snapshots(deferred)
 })
 
 test_that("drop = TRUE drops only omitted axes known to be singletons", {

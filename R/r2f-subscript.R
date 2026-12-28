@@ -105,13 +105,11 @@ r2f_handlers[["["]] <- function(
   drop <- idx_args$drop %||% TRUE
   idx_args$drop <- NULL
 
-  # Vectors have no dimensions to retain. A length-one vector is a
-  # Fortran scalar, so even a full-axis colon would be invalid.
-  if (var@value@rank == 1L) {
-    if (length(idx_args) == 1L && is_missing(idx_args[[1L]])) {
-      return(var)
-    }
-    drop <- TRUE
+  # A length-one vector is a Fortran scalar and cannot take a colon.
+  if (
+    var@value@rank == 1L && length(idx_args) == 1L && is_missing(idx_args[[1L]])
+  ) {
+    return(var)
   }
 
   check_subscript_exprs(var@value, idx_args)
@@ -194,10 +192,13 @@ r2f_handlers[["["]] <- function(
         if (!passes_as_scalar(subscript@value)) {
           return(subscript)
         }
-        if (drop && !is.null(subscript@scalar_index)) {
-          return(Fortran(subscript@scalar_index, Variable("integer")))
+        if (drop || var@value@rank == 1L) {
+          # A scalar index still selects a length-one vector when a
+          # deferred vector receives x[i, drop = FALSE].
+          idx <- subscript@scalar_index %||% as.character(subscript)
+          return(Fortran(idx, Variable("integer", 1L)))
         }
-        if (!drop && is.null(subscript@scalar_index)) {
+        if (is.null(subscript@scalar_index)) {
           # Both integer literals and integer(1) arguments are Fortran scalars.
           idx <- hoist_unless_name(subscript, hoist)
           return(Fortran(glue("{idx}:{idx}"), Variable("integer", 1)))

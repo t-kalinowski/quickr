@@ -213,6 +213,82 @@
         return out_;
       }
 
+# drop = FALSE leaves vector indexing unchanged
+
+    Code
+      fn
+    Output
+      function(x) {
+          declare(type(x = double(NA)), type(y = double(NA)))
+          y <- x[2L, drop = FALSE]
+          sum(y)
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, out_, x__len_) bind(c)
+        use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! sizes
+        integer(c_ptrdiff_t), intent(in), value :: x__len_
+      
+        ! args
+        real(c_double), intent(in) :: x(x__len_)
+        real(c_double), intent(out) :: out_
+      
+        ! locals
+        real(c_double), allocatable :: y(:)
+        ! manifest end
+      
+      
+        block
+          real(c_double) :: btmp1_
+      
+          btmp1_ = x(2_c_int)
+          if (allocated(y)) then
+            if (size(y, 1, kind=c_ptrdiff_t) /= (1)) deallocate(y)
+          end if
+          if (.not. allocated(y)) allocate(y(1))
+          y = btmp1_
+        end block
+        out_ = sum(y)
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const double* const x__,
+        double* const out___,
+        const R_xlen_t x__len_);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        fn(x__, out___, x__len_);
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
 # drop = TRUE drops only omitted axes known to be singletons
 
     Code
