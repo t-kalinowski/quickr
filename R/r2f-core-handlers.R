@@ -128,17 +128,6 @@ r2f_handlers[["$"]] <- function(args, scope, ..., hoist = NULL) {
 }
 
 r2f_handlers[["{"]] <- function(args, scope, ..., hoist = NULL) {
-  # every top level R-expr / fortran statement gets its own hoist target.
-  x <- vector("list", length(args))
-  for (i in seq_along(args)) {
-    stmt <- args[[i]]
-    check_pending_parallel_target(stmt, scope)
-    x[[i]] <- r2f(stmt, scope, ...)
-  }
-  check_pending_parallel_consumed(scope)
-  code <- str_flatten_lines(x)
-
-  # browser()
-  value <- (if (length(args)) last(x)@value) %||% Variable()
-  Fortran(code, value)
+  block <- compile_statements(args, scope, ..., require_void = FALSE)
+  Fortran(block$code, block$value %||% Variable())
 }

@@ -100,8 +100,7 @@ new_hoist <- function(scope, defer_errors = scope_defers_branch_errors(scope)) {
 }
 
 # Materialize `code` into a hoisted temporary and return the temporary.
-# `hoist` is always available in a handler: r2f() opens one per statement
-# before dispatching, and every caller forwards the one it received.
+# Handlers share the current statement's hoist with recursive operands.
 # Used by: hoist_unless_name(), r2f-constructors.R, r2f-subscript.R,
 #          r2f-rev.R
 materialize_via_hoist <- function(

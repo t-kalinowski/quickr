@@ -54,98 +54,75 @@ r2f <- function(
   scope = NULL,
   ...,
   calls = character(),
-  hoist = NULL,
-  needs_value = NULL
+  hoist,
+  needs_value = TRUE
 ) {
-  ## 'hoist' is a per-statement context that handlers can use to pre-emit some
-  ## Fortran code. E.g., to setup a temporary variable if the generated Fortran
-  ## code doesn't neatly translate into a single expression.
-  render_hoist <- is.null(hoist)
-  needs_value <- needs_value %||% !render_hoist
-  if (render_hoist) {
-    hoist <- new_hoist(scope)
-  }
-
-  fortran <- tryCatch(
-    switch(
-      typeof(e),
-      language = {
-        if (hoist$defer_errors) {
-          arity_error <- lazy_builtin_arity_error(e, scope, recursive = FALSE)
-          if (!is.null(arity_error)) {
-            stop(arity_error, call. = FALSE)
-          }
+  # Only the statement driver renders a hoist. Recursive calls lower
+  # operands into the supplied context and return their typed expressions.
+  fortran <- switch(
+    typeof(e),
+    language = {
+      if (hoist$defer_errors) {
+        arity_error <- lazy_builtin_arity_error(e, scope, recursive = FALSE)
+        if (!is.null(arity_error)) {
+          stop(arity_error, call. = FALSE)
         }
-
-        # A local closure takes precedence over a registered handler.
-        # Keep its original call as the source. Builtins retain the matched
-        # call so later dimension inference sees the normalized arguments.
-        callable <- unwrap_parens(e[[1L]])
-        closure <- resolve_local_closure(callable, scope)
-        if (!is.null(closure)) {
-          compile_closure_call(
-            e,
-            callable,
-            closure,
-            scope,
-            ...,
-            hoist = hoist,
-            needs_value = needs_value
-          )
-        } else {
-          handler <- get_r2f_handler(callable)
-          e <- match_handler_call(e, callable, handler)
-          invoke_handler(
-            handler,
-            as.list(e)[-1L],
-            scope,
-            ...,
-            calls = c(calls, as.character(callable)),
-            hoist = hoist
-          )
-        }
-      },
-      symbol = lower_symbol(e, scope, hoist),
-      integer = ,
-      double = ,
-      complex = ,
-      logical = atomic2Fortran(e),
-      `NULL` = Fortran("", NULL),
-      closure = {
-        if (is.null(name <- attr(e, "name", TRUE))) {
-          name <- if (is.symbol(name <- substitute(e))) {
-            as.character(name)
-          } else {
-            "anonymous_function"
-          }
-        }
-
-        stopifnot(is.null(scope))
-        new_fortran_subroutine(name, e)
-      },
-
-      stop(
-        paste0("Unsupported object type encountered: ", typeof(e)),
-        call. = FALSE
-      )
-    ),
-    error = function(error) {
-      if (!render_hoist || needs_value || !hoist$defer_errors) {
-        stop(error)
       }
-      emit_quickr_error_if(".true.", conditionMessage(error), hoist, scope)
-      Fortran("")
-    }
-  )
 
+      # A local closure takes precedence over a registered handler.
+      # Keep its original call as the source. Builtins retain the matched
+      # call so later dimension inference sees the normalized arguments.
+      callable <- unwrap_parens(e[[1L]])
+      closure <- resolve_local_closure(callable, scope)
+      if (!is.null(closure)) {
+        compile_closure_call(
+          e,
+          callable,
+          closure,
+          scope,
+          ...,
+          hoist = hoist,
+          needs_value = needs_value
+        )
+      } else {
+        handler <- get_r2f_handler(callable)
+        e <- match_handler_call(e, callable, handler)
+        invoke_handler(
+          handler,
+          as.list(e)[-1L],
+          scope,
+          ...,
+          calls = c(calls, as.character(callable)),
+          hoist = hoist
+        )
+      }
+    },
+    symbol = lower_symbol(e, scope, hoist),
+    integer = ,
+    double = ,
+    complex = ,
+    logical = atomic2Fortran(e),
+    `NULL` = Fortran("", NULL),
+    closure = {
+      if (is.null(name <- attr(e, "name", TRUE))) {
+        name <- if (is.symbol(name <- substitute(e))) {
+          as.character(name)
+        } else {
+          "anonymous_function"
+        }
+      }
+
+      stopifnot(is.null(scope))
+      new_fortran_subroutine(name, e)
+    },
+
+    stop(
+      paste0("Unsupported object type encountered: ", typeof(e)),
+      call. = FALSE
+    )
+  )
   fortran@r <- e
-  if (render_hoist) {
-    combined <- hoist$render(fortran)
-    attributes(combined) <- attributes(fortran)
-    combined
-  } else {
-    fortran
-  }
+  fortran
 }
 
 
