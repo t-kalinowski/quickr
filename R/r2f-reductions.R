@@ -181,7 +181,7 @@ register_r2f_handler(
           return(list(value = out, nonempty = nonempty, hoist = arg_hoist))
         }
         out <- hoist_unless_name(out, arg_hoist)
-        dots$hoist$emit(arg_hoist$render(character()))
+        arg_hoist$replay_into(dots$hoist)
       }
       out
     }
@@ -215,11 +215,11 @@ register_r2f_handler(
         active <- list()
         for (i in seq_along(reduced)) {
           if (identical(reduced[[i]]$nonempty, FALSE)) {
-            dots$hoist$emit(reduced[[i]]$hoist$render(character()))
+            reduced[[i]]$hoist$replay_into(dots$hoist)
             next
           }
           value <- hoist_unless_name(values[[i]], reduced[[i]]$hoist)
-          dots$hoist$emit(reduced[[i]]$hoist$render(character()))
+          reduced[[i]]$hoist$replay_into(dots$hoist)
           active[[length(active) + 1L]] <- value
         }
         active <- lapply(
@@ -242,7 +242,7 @@ register_r2f_handler(
       dots$hoist$emit(glue("{seen@name} = 0_c_int"))
 
       for (i in seq_along(reduced)) {
-        dots$hoist$emit(reduced[[i]]$hoist$render(character()))
+        reduced[[i]]$hoist$replay_into(dots$hoist)
         nonempty <- reduced[[i]]$nonempty
         if (identical(nonempty, FALSE)) {
           next
