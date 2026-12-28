@@ -358,8 +358,10 @@ register_r2f_handler(
 )
 
 
-r2f_handlers[["character"]] <- r2f_handlers[["raw"]] <-
+register_r2f_handler(
+  c("character", "raw"),
   .r2f_handler_not_implemented_yet
+)
 
 
 # Validate matrix()'s matched arguments once for every consumer: the

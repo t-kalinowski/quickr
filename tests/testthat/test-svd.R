@@ -104,6 +104,16 @@ test_that("quick() errors when svd() is used without $d/$u/$v", {
     "svd\\(\\) must be assigned to a symbol or accessed via \\$d, \\$u, \\$v",
     fixed = FALSE
   )
+
+  expect_error(
+    quick(function(x) {
+      declare(type(x = double(3, 2)))
+      result <- svd(x)
+      sum(result)
+    }),
+    "svd() results must be accessed with $d, $u, or $v",
+    fixed = TRUE
+  )
 })
 
 test_that("quick() returns svd() results as a named list", {
