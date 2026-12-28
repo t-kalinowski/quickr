@@ -82,6 +82,24 @@ test_that("local closure calls error when required arguments have no inferred ty
   )
 })
 
+test_that("a presence check alone cannot type an omitted argument", {
+  supplied <- function(x) {
+    declare(type(x = double(1)))
+    has_value <- function(res = NULL) !is.null(res)
+    has_value(x)
+  }
+  expect_quick_identical(supplied, 2)
+
+  omitted <- function() {
+    has_value <- function(res = NULL) !is.null(res)
+    has_value()
+  }
+  expect_error(
+    quick(omitted),
+    "optional argument `res` type could not be inferred"
+  )
+})
+
 test_that("optional NULL defaults must be initialized before use", {
   bad <- function(x) {
     declare(type(x = double(n)))
