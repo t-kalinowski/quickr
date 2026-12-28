@@ -49,55 +49,82 @@ compile_internal_subroutine <- function(
   optional_args = character(),
   defer_errors = FALSE
 ) {
-  stopifnot(is_string(proc_name), inherits(closure_obj, LocalClosure))
-  fun <- closure_obj@fun
-  stopifnot(is.function(fun))
-  stopifnot(is.null(res_var) || inherits(res_var, Variable))
-  stopifnot(is_bool(allow_void_return))
-  stopifnot(is.character(forbid_superassign))
-  stopifnot(is.character(optional_args))
-  forbid_superassign <- unique(forbid_superassign)
-  optional_args <- unique(optional_args)
-  if (length(forbid_superassign) && any(!nzchar(forbid_superassign))) {
-    stop("forbid_superassign must contain only non-empty names")
-  }
-
-  formal_names <- names(formals(fun)) %||% character()
-  if (length(formal_names) && any(!nzchar(formal_names))) {
-    stop("local closures must have only named arguments")
-  }
-  stopifnot(is.list(formal_vars))
-  if (!identical((names(formal_vars) %||% character()), formal_names)) {
-    stop("internal error: formal vars do not match closure formals")
-  }
-
-  used_names <- unique(all.vars(body(fun), functions = FALSE))
-
+  stopifnot(
+    is_string(proc_name),
+    inherits(closure_obj, LocalClosure),
+    is.null(res_var) || inherits(res_var, Variable)
+  )
   formal_scope <- new_scope(
     closure = NULL,
     parent = closure_obj@definition_scope,
     kind = "closure_formals"
   )
   proc_scope <- new_scope(
-    fun,
+    closure_obj@fun,
     parent = formal_scope,
     kind = "closure",
     defer_errors = defer_errors,
     forbid_superassign = forbid_superassign
   )
 
-  arg_names <- character()
+  stmts <- closure_statements(closure_obj@fun)
+  check_optional_initialization(stmts, optional_args)
+  args <- bind_closure_formals(
+    formal_vars,
+    optional_args,
+    formal_scope,
+    proc_scope
+  )
+  result <- lower_closure_body(stmts, proc_scope, res_var, allow_void_return)
+  finalize_optional_arguments(args$locals, formal_scope, proc_scope)
+
+  res_name <- if (!is.null(result$var)) result$var@name
+  decls <- closure_declarations(
+    formal_scope,
+    proc_scope,
+    optional_args,
+    res_name
+  )
+  body <- str_flatten_lines(args$inits, result$code)
+  list(
+    name = proc_name,
+    code = emit_internal_subroutine(proc_name, decls, body),
+    res_var = result$var,
+    uses_errors = scope_uses_errors(proc_scope),
+    host_writes = unique(scope_state(proc_scope)$host_writes),
+    local_bindings = decls$local_bindings,
+    error = result$error
+  )
+}
+
+closure_statements <- function(fun) {
+  expr <- body(fun)
+  if (!is_call(expr, "{")) {
+    return(list(expr))
+  }
+  stmts <- as.list(expr)[-1L]
+  if (!length(stmts)) {
+    stop("closure body must not be empty")
+  }
+  stmts
+}
+
+bind_closure_formals <- function(
+  formal_vars,
+  optional_args,
+  formal_scope,
+  proc_scope
+) {
+  formal_names <- names(formals(scope_closure(proc_scope))) %||% character()
+  if (any(!nzchar(formal_names))) {
+    stop("local closures must have only named arguments")
+  }
+  stopifnot(
+    identical(names(formal_vars) %||% character(), formal_names),
+    all(optional_args %in% formal_names)
+  )
   optional_locals <- list()
   optional_inits <- character()
-  if (length(optional_args)) {
-    unknown_optional <- setdiff(optional_args, formal_names)
-    if (length(unknown_optional)) {
-      stop(
-        "internal error: optional args not in closure formals: ",
-        str_flatten_commas(unknown_optional)
-      )
-    }
-  }
   for (nm in formal_names) {
     var <- formal_vars[[nm]]
     stopifnot(inherits(var, Variable))
@@ -115,7 +142,6 @@ compile_internal_subroutine <- function(
       arg_var@logical_as_int <- TRUE
     }
     formal_scope[[nm]] <- arg_var
-    arg_names <- c(arg_names, fortran_name)
 
     if (nm %in% optional_args) {
       local_name <- make_shadow_fortran_name(proc_scope, fortran_name)
@@ -139,225 +165,224 @@ compile_internal_subroutine <- function(
       )
     }
   }
+  list(locals = optional_locals, inits = optional_inits)
+}
 
-  res_name <- NULL
-
-  body_expr <- body(fun)
-  stmts <- if (is_call(body_expr, quote(`{`))) {
-    as.list(body_expr)[-1L]
-  } else {
-    list(body_expr)
-  }
-  if (!length(stmts)) {
-    stop("closure body must not be empty")
-  }
-
-  if (length(optional_args)) {
-    unsafe <- character()
-    for (nm in optional_args) {
-      used <- any(map_lgl(stmts, optional_arg_used, nm = nm))
-      if (!used) {
-        next
-      }
-      missing_init <- any(map_lgl(stmts, optional_arg_missing_init, nm = nm))
-      assigned_before_use <- optional_arg_assigned_before_use(stmts, nm = nm)
-      if (!missing_init && !assigned_before_use) {
-        unsafe <- c(unsafe, nm)
-      }
+check_optional_initialization <- function(stmts, optional_args) {
+  unsafe <- character()
+  for (nm in optional_args) {
+    used <- any(map_lgl(stmts, optional_arg_used, nm = nm))
+    if (!used) {
+      next
     }
-    if (length(unsafe)) {
-      stop(
-        "optional argument(s) used without initializing when NULL: ",
-        str_flatten_commas(unsafe),
-        ". Add an is.null() branch that assigns a value before use.",
-        call. = FALSE
-      )
+    missing_init <- any(map_lgl(stmts, optional_arg_missing_init, nm = nm))
+    assigned_before_use <- optional_arg_assigned_before_use(stmts, nm = nm)
+    if (!missing_init && !assigned_before_use) {
+      unsafe <- c(unsafe, nm)
     }
   }
+  if (length(unsafe)) {
+    stop(
+      "optional argument(s) used without initializing when NULL: ",
+      str_flatten_commas(unsafe),
+      ". Add an is.null() branch that assigns a value before use.",
+      call. = FALSE
+    )
+  }
+}
 
-  body_prefix <- character()
-  assign_code <- character()
-  body_failed <- FALSE
+lower_closure_body <- function(stmts, scope, res_var, allow_void_return) {
   if (is.null(res_var)) {
     if (is.null(last(stmts))) {
       stmts <- drop_last(stmts)
     }
-    body_prefix <- compile_statements(stmts, proc_scope)$code
-  } else {
-    last_expr <- last(stmts)
-    prefix <- drop_last(stmts)
-
-    prefix <- compile_statements(prefix, proc_scope)
-    body_prefix <- prefix$code
-
-    h <- new_hoist(proc_scope)
-    expr_error <- prefix$error
-    expr <- if (is.null(expr_error)) {
-      tryCatch(
-        lower_r2f_operand_in_order(last_expr, proc_scope, hoist = h),
-        error = function(e) {
-          expr_error <<- e
-          NULL
-        }
-      )
-    }
-
-    if (is.null(prefix$error) && !is.null(expr_error) && allow_void_return) {
-      # A void tail call is valid in statement position. Discard the failed
-      # value attempt's hoists so its effects are not emitted twice.
-      stmt_expr <- compile_statement(last_expr, proc_scope)
-      if (is.null(stmt_expr@value)) {
-        expr <- stmt_expr
-        expr_error <- NULL
-        h <- new_hoist(proc_scope)
-      }
-    }
-    body_failed <- !is.null(expr_error) && defer_errors
-    if (body_failed) {
-      if (is.null(prefix$error)) {
-        emit_quickr_error_if(
-          ".true.",
-          conditionMessage(expr_error),
-          h,
-          proc_scope
-        )
-      }
-      # This result is unreachable: the closure returns through the error
-      # channel before its caller can read it. Supply only the missing type.
-      if (is.null(res_var@mode)) {
-        res_var@mode <- "logical"
-      }
-      expr <- Fortran("", res_var)
-    } else if (!is.null(expr_error)) {
-      stop(expr_error)
-    }
-    if (is.null(expr_error) || body_failed) {
-      if (is.null(expr@value)) {
-        if (!isTRUE(allow_void_return)) {
-          stop("local closure does not return a value")
-        }
-        assign_code <- h$render(expr)
-        res_var <- NULL
-      } else if (is.null(expr@value@mode)) {
-        stop("could not infer closure return type")
-      } else {
-        res_name <- "res"
-        while (res_name %in% c(formal_names, used_names)) {
-          res_name <- paste0(res_name, "_")
-        }
-        res_var@name <- res_name
-        if (is.null(res_var@mode)) {
-          res_var@mode <- expr@value@mode
-          res_var@dims <- lapply(expr@value@dims, declared_dim)
-        }
-        # An inferred logical result written to an R output needs integer
-        # storage. Its mode is known now, before rendering the declaration.
-        if (res_var@is_return && identical(res_var@mode, "logical")) {
-          res_var@logical_as_int <- TRUE
-        }
-        proc_scope[[res_name]] <- res_var
-        arg_names <- c(arg_names, res_name)
-      }
-    }
-
-    if (body_failed) {
-      assign_code <- h$render("")
-    } else if (!is.null(res_var)) {
-      if (!identical(expr@value@mode, res_var@mode)) {
-        stop(
-          "closure result mode (",
-          expr@value@mode,
-          ") does not match output mode (",
-          res_var@mode,
-          ")"
-        )
-      }
-      if (passes_as_scalar(res_var)) {
-        if (!passes_as_scalar(expr@value)) {
-          stop("closure must return a scalar for scalar outputs")
-        }
-      } else {
-        if (passes_as_scalar(expr@value)) {
-          stop("closure must return an array for array outputs")
-        }
-        if (expr@value@rank != res_var@rank) {
-          stop("closure result rank does not match output rank")
-        }
-        for (axis in seq_len(res_var@rank)) {
-          guard_conformable_dims(
-            expr@value@dims[[axis]],
-            res_var@dims[[axis]],
-            "closure result shape does not match output shape",
-            h,
-            proc_scope,
-            left = expr,
-            right = res_name,
-            left_axis = axis,
-            right_axis = axis,
-            checker = check_equal_dims
-          )
-        }
-      }
-      assign_code <- h$render(glue("{res_name} = {expr}"))
-    }
+    return(list(
+      code = compile_statements(stmts, scope)$code,
+      var = NULL,
+      error = NULL
+    ))
   }
 
-  if (length(optional_locals)) {
-    for (nm in names(optional_locals)) {
-      inherited <- optional_locals[[nm]]
-      if (!is.null(inherited@mode) && !passes_as_scalar(inherited)) {
-        visible <- map_chr(scope_procedure_vars(proc_scope), \(var) var@name)
-        dims <- resolve_storage_dims(inherited@dims, visible)
-        symbols <- unique(unlist(lapply(dims, dimension_symbols)))
-        shadowed <- symbols[vapply(
-          symbols,
-          function(symbol) {
-            exists(symbol, proc_scope, inherits = FALSE) ||
-              exists(symbol, formal_scope, inherits = FALSE) ||
-              !is.null(scope_var_by_fortran_name(proc_scope, symbol)) ||
-              !is.null(scope_var_by_fortran_name(formal_scope, symbol))
-          },
-          logical(1L)
-        )]
-        if (length(shadowed)) {
-          # Optional arrays are copied to automatic locals before the body.
-          # SIZE(optional_dummy) is not a valid specification expression;
-          # supporting these shadows needs allocation inside present().
-          stop(
-            "optional array argument `",
-            nm,
-            "` has dimensions shadowed by closure bindings: ",
-            str_flatten_commas(shadowed),
-            call. = FALSE
-          )
-        }
+  prefix <- compile_statements(drop_last(stmts), scope)
+  h <- new_hoist(scope)
+  expr <- prefix$error %||%
+    tryCatch(
+      lower_r2f_operand_in_order(
+        last(stmts),
+        scope,
+        position = if (allow_void_return) "tail" else "value",
+        hoist = h
+      ),
+      error = identity
+    )
+  if (inherits(expr, "error")) {
+    if (!h$defer_errors) {
+      stop(expr)
+    }
+    if (is.null(prefix$error)) {
+      emit_quickr_error_if(".true.", conditionMessage(expr), h, scope)
+      if (allow_void_return) {
+        return(list(
+          code = str_flatten_lines(prefix$code, h$render("")),
+          var = NULL,
+          error = NULL
+        ))
       }
-      dummy_var <- formal_scope[[nm]]
-      local_var <- proc_scope[[nm]]
-      if (is.null(local_var@mode) && !is.null(dummy_var@mode)) {
-        local_var@mode <- dummy_var@mode
-        local_var@dims <- dummy_var@dims
-      }
-      if (is.null(dummy_var@mode) && !is.null(local_var@mode)) {
-        dummy_var@mode <- local_var@mode
-        dummy_var@dims <- local_var@dims
-      }
-      if (is.null(dummy_var@mode) || is.null(local_var@mode)) {
+    }
+    # The return is unreachable. Give the caller a typed result for the
+    # signature and propagate the error after the call's earlier effects.
+    if (is.null(res_var@mode)) {
+      res_var@mode <- "logical"
+    }
+    err <- expr
+    assign_code <- h$render("")
+  } else if (is.null(expr@value)) {
+    if (!allow_void_return) {
+      stop("local closure does not return a value")
+    }
+    return(list(
+      code = str_flatten_lines(prefix$code, h$render(expr)),
+      var = NULL,
+      error = NULL
+    ))
+  } else {
+    if (is.null(expr@value@mode)) {
+      stop("could not infer closure return type")
+    }
+    if (is.null(res_var@mode)) {
+      res_var@mode <- expr@value@mode
+      res_var@dims <- lapply(expr@value@dims, declared_dim)
+    }
+    err <- NULL
+  }
+
+  fun <- scope_closure(scope)
+  used <- c(names(formals(fun)), all.vars(body(fun), functions = FALSE))
+  name <- "res"
+  while (name %in% used) {
+    name <- paste0(name, "_")
+  }
+  res_var@name <- name
+  # An inferred logical result written to an R output needs integer storage.
+  if (res_var@is_return && identical(res_var@mode, "logical")) {
+    res_var@logical_as_int <- TRUE
+  }
+  scope[[name]] <- res_var
+  if (is.null(err)) {
+    check_closure_result(expr, res_var, h, scope)
+    assign_code <- h$render(glue("{name} = {expr}"))
+  }
+  list(
+    code = str_flatten_lines(prefix$code, assign_code),
+    var = res_var,
+    error = err
+  )
+}
+
+check_closure_result <- function(expr, res_var, hoist, proc_scope) {
+  if (!identical(expr@value@mode, res_var@mode)) {
+    stop(
+      "closure result mode (",
+      expr@value@mode,
+      ") does not match output mode (",
+      res_var@mode,
+      ")"
+    )
+  }
+  if (passes_as_scalar(res_var)) {
+    if (!passes_as_scalar(expr@value)) {
+      stop("closure must return a scalar for scalar outputs")
+    }
+  } else {
+    if (passes_as_scalar(expr@value)) {
+      stop("closure must return an array for array outputs")
+    }
+    if (expr@value@rank != res_var@rank) {
+      stop("closure result rank does not match output rank")
+    }
+    for (axis in seq_len(res_var@rank)) {
+      guard_conformable_dims(
+        expr@value@dims[[axis]],
+        res_var@dims[[axis]],
+        "closure result shape does not match output shape",
+        hoist,
+        proc_scope,
+        left = expr,
+        right = res_var@name,
+        left_axis = axis,
+        right_axis = axis,
+        checker = check_equal_dims
+      )
+    }
+  }
+}
+
+# Optional dummies and their local copies must agree after body inference.
+finalize_optional_arguments <- function(
+  optional_locals,
+  formal_scope,
+  proc_scope
+) {
+  for (nm in names(optional_locals)) {
+    inherited <- optional_locals[[nm]]
+    if (!is.null(inherited@mode) && !passes_as_scalar(inherited)) {
+      visible <- map_chr(scope_procedure_vars(proc_scope), \(var) var@name)
+      dims <- resolve_storage_dims(inherited@dims, visible)
+      symbols <- unique(unlist(lapply(dims, dimension_symbols)))
+      shadowed <- symbols[vapply(
+        symbols,
+        function(symbol) {
+          exists(symbol, proc_scope, inherits = FALSE) ||
+            exists(symbol, formal_scope, inherits = FALSE) ||
+            !is.null(scope_var_by_fortran_name(proc_scope, symbol)) ||
+            !is.null(scope_var_by_fortran_name(formal_scope, symbol))
+        },
+        logical(1L)
+      )]
+      if (length(shadowed)) {
+        # Optional arrays are copied to automatic locals before the body.
+        # SIZE(optional_dummy) is not a valid specification expression;
+        # supporting these shadows needs allocation inside present().
         stop(
-          "optional argument `",
+          "optional array argument `",
           nm,
-          "` type could not be inferred; provide a typed value or assign a typed default",
+          "` has dimensions shadowed by closure bindings: ",
+          str_flatten_commas(shadowed),
           call. = FALSE
         )
       }
-      formal_scope[[nm]] <- dummy_var
-      proc_scope[[nm]] <- local_var
     }
+    dummy_var <- formal_scope[[nm]]
+    local_var <- proc_scope[[nm]]
+    if (is.null(local_var@mode) && !is.null(dummy_var@mode)) {
+      local_var@mode <- dummy_var@mode
+      local_var@dims <- dummy_var@dims
+    }
+    if (is.null(dummy_var@mode) && !is.null(local_var@mode)) {
+      dummy_var@mode <- local_var@mode
+      dummy_var@dims <- local_var@dims
+    }
+    if (is.null(dummy_var@mode) || is.null(local_var@mode)) {
+      stop(
+        "optional argument `",
+        nm,
+        "` type could not be inferred; provide a typed value or assign a typed default",
+        call. = FALSE
+      )
+    }
+    formal_scope[[nm]] <- dummy_var
+    proc_scope[[nm]] <- local_var
   }
+}
 
+closure_declarations <- function(
+  formal_scope,
+  proc_scope,
+  optional_args,
+  res_name
+) {
   vars_formals <- scope_vars(formal_scope)
-  vars_locals <- scope_vars(proc_scope)
-  locals <- vars_locals
+  locals <- scope_vars(proc_scope)
   if (!is.null(res_name)) {
     locals <- locals[setdiff(names(locals), res_name)]
   }
@@ -381,10 +406,8 @@ compile_internal_subroutine <- function(
 
   formals_intents <- rep(list("intent(in)"), length(vars_formals))
   names(formals_intents) <- names(vars_formals)
-  if (length(optional_locals)) {
-    for (nm in names(optional_locals)) {
-      formals_intents[[nm]] <- "intent(in), optional"
-    }
+  for (nm in optional_args) {
+    formals_intents[[nm]] <- "intent(in), optional"
   }
 
   decls <- c(
@@ -406,10 +429,17 @@ compile_internal_subroutine <- function(
     },
     if (length(locals)) emit_decls(locals, proc_scope) else character()
   )
-
-  body_code <- str_flatten_lines(optional_inits, body_prefix, assign_code)
-  used_iso_bindings <- iso_c_binding_symbols(
+  list(
+    args = c(map_chr(vars_formals, \(var) var@name), res_name),
     vars = vars_declared,
+    code = decls,
+    local_bindings = unlist(lapply(locals, \(var) var@r_name))
+  )
+}
+
+emit_internal_subroutine <- function(proc_name, decls, body_code) {
+  used_iso_bindings <- iso_c_binding_symbols(
+    vars = decls$vars,
     body_code = body_code,
     logical_is_c_int = logical_as_int,
     uses_rng = FALSE
@@ -420,13 +450,13 @@ compile_internal_subroutine <- function(
     NULL
   }
 
-  proc_sig <- str_flatten_commas(arg_names)
+  proc_sig <- str_flatten_commas(decls$args)
   proc_code <- glue(
     "
     subroutine {proc_name}({proc_sig})
     {indent(str_flatten_lines(use_iso, \"implicit none\"), 2)}
 
-    {indent(str_flatten_lines(decls), 2)}
+    {indent(str_flatten_lines(decls$code), 2)}
 
     {indent(body_code, 2)}
     end subroutine
@@ -435,36 +465,10 @@ compile_internal_subroutine <- function(
   )
   proc_code <- glue::trim(proc_code)
 
-  proc_code <- insert_fortran_line_continuations(
+  insert_fortran_line_continuations(
     proc_code,
     preserve_attributes = FALSE
   )
-
-  list(
-    name = proc_name,
-    code = proc_code,
-    captures = character(),
-    res = res_name,
-    res_var = res_var,
-    uses_errors = scope_uses_errors(proc_scope),
-    host_writes = unique(scope_state(proc_scope)$host_writes),
-    local_bindings = unlist(lapply(locals, \(var) var@r_name)),
-    error = if (body_failed) expr_error else NULL
-  )
-}
-
-closure_last_expr <- function(fun) {
-  stopifnot(is.function(fun))
-  body_expr <- body(fun)
-  if (is_call(body_expr, quote(`{`))) {
-    stmts <- as.list(body_expr)[-1L]
-    if (!length(stmts)) {
-      stop("closure body must not be empty")
-    }
-    last(stmts)
-  } else {
-    body_expr
-  }
 }
 
 # Known limitation: optional-argument use and initialization analysis below
@@ -1050,14 +1054,14 @@ compile_closure_call <- function(
   scope,
   ...,
   hoist,
-  needs_value
+  position
 ) {
   stopifnot(
     is.call(call_expr),
     inherits(closure_obj, LocalClosure),
     inherits(scope, "quickr_scope"),
     inherits(hoist, "environment"),
-    is_bool(needs_value)
+    position %in% c("statement", "value", "tail")
   )
 
   call_expr[[1L]] <- callable
@@ -1073,9 +1077,9 @@ compile_closure_call <- function(
   optional_args <- call_info$optional_args
   args_present <- call_info$args_present
 
-  last_expr <- closure_last_expr(closure_obj@fun)
+  last_expr <- last(closure_statements(closure_obj@fun))
   defer_errors <- hoist$defer_errors
-  if (is.null(last_expr) && needs_value && !defer_errors) {
+  if (is.null(last_expr) && position == "value" && !defer_errors) {
     stop("local closure calls that return `NULL` cannot be used as values")
   }
 
@@ -1085,20 +1089,20 @@ compile_closure_call <- function(
     scope,
     formal_vars = formal_vars,
     res_var = if (is.null(last_expr)) NULL else Variable(),
-    allow_void_return = !needs_value || defer_errors,
+    allow_void_return = position != "value" || defer_errors,
     optional_args = optional_args,
     defer_errors = defer_errors
   )
   check_closure_argument_timing(call_info, proc)
 
-  if (is.null(proc$res)) {
+  if (is.null(proc$res_var)) {
     inputs <- closure_call_inputs(args_f, args_present, formal_vars)
     call_args <- inputs$args
     call_stmt <- str_flatten_lines(
       glue("call {proc$name}({str_flatten_commas(call_args)})"),
       quickr_error_return_if_set(scope, uses_errors = proc$uses_errors)
     )
-    if (needs_value) {
+    if (position == "value") {
       hoist$emit(call_stmt)
       stop("local closure does not return a value", call. = FALSE)
     }
@@ -1114,7 +1118,7 @@ compile_closure_call <- function(
   inputs <- closure_call_inputs(args_f, args_present, formal_vars)
   call_args <- inputs$args
   res_arg <- if (inputs$use_keywords) {
-    glue("{proc$res} = {tmp@name}")
+    glue("{proc$res_var@name} = {tmp@name}")
   } else {
     tmp@name
   }
@@ -1130,7 +1134,7 @@ compile_closure_call <- function(
     stop(proc$error)
   }
 
-  if (needs_value) {
+  if (position != "statement") {
     hoist$emit(call_stmt)
     Fortran(tmp@name, tmp)
   } else {
@@ -1166,7 +1170,7 @@ compile_closure_call_assignment <- function(
   }
 
   defer_errors <- hoist$defer_errors
-  if (is.null(closure_last_expr(closure_obj@fun)) && !defer_errors) {
+  if (is.null(last(closure_statements(closure_obj@fun))) && !defer_errors) {
     stop("local closure calls that return `NULL` cannot be assigned")
   }
   call_info <- match_closure_call_args(
@@ -1208,7 +1212,7 @@ compile_closure_call_assignment <- function(
     defer_errors = defer_errors
   )
   check_closure_argument_timing(call_info, proc)
-  if (is.null(proc$res)) {
+  if (is.null(proc$res_var)) {
     inputs <- closure_call_inputs(args_f, args_present, formal_vars)
     hoist$emit(str_flatten_lines(
       glue("call {proc$name}({str_flatten_commas(inputs$args)})"),
@@ -1249,7 +1253,7 @@ compile_closure_call_assignment <- function(
 
   inputs <- closure_call_inputs(args_f, args_present, formal_vars)
   res_arg <- if (inputs$use_keywords) {
-    glue("{proc$res} = {res_target}")
+    glue("{proc$res_var@name} = {res_target}")
   } else {
     res_target
   }
