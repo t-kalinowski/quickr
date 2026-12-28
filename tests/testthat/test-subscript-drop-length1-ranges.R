@@ -66,19 +66,45 @@ test_that("subscript drop=TRUE drops length-1 ranges like 1:1", {
 })
 
 test_that("separate calls in a range can select more than one row", {
-  fn <- function(x) {
-    declare(type(x = double(NA, NA)))
+  fn <- function(x, delta) {
+    declare(type(x = double(NA, NA)), type(delta = integer(1)))
     calls <- 0L
     row_index <- function() {
       calls <<- calls + 1L
-      calls
+      2L + (calls - 1L) * delta
     }
-    rows <- x[row_index():row_index(), ]
+    rows <- x[seq(row_index(), row_index(), by = 1L), ]
     sum(rows) + calls
   }
 
-  expect_quick_identical(fn, list(matrix(as.double(1:6), 3, 2)))
+  x <- matrix(as.double(1:6), 3, 2)
+  qfn <- quick(fn)
+  expect_identical(qfn(x, 1L), fn(x, 1L))
+  expect_error(qfn(x, -1L), "wrong sign")
   expect_translation_snapshots(fn)
+})
+
+test_that("matching arithmetic bounds select a single row", {
+  fn <- function(x, k) {
+    declare(type(x = double(NA, NA)), type(k = integer(1)))
+    x[as.integer(k / 2L):as.integer(k / 2L), ]
+  }
+
+  expect_quick_identical(fn, list(matrix(as.double(1:6), 3, 2), 4L))
+})
+
+test_that("each random range bound consumes one draw", {
+  fn <- function(x) {
+    declare(type(x = double(3)))
+    sum(x[as.integer(runif(1, 1, 4)):as.integer(runif(1, 1, 4))])
+  }
+
+  qfn <- quick(fn)
+  withr::local_seed(123)
+  x <- c(1, 2, 4)
+  expected <- c(fn(x), runif(1))
+  set.seed(123)
+  expect_identical(c(qfn(x), runif(1)), expected)
 })
 
 test_that("subset assignment preserves length-1 range rank on the LHS", {

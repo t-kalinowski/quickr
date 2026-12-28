@@ -290,22 +290,22 @@
     Code
       fn
     Output
-      function(x) {
-          declare(type(x = double(NA, NA)))
+      function(x, delta) {
+          declare(type(x = double(NA, NA)), type(delta = integer(1)))
           calls <- 0L
           row_index <- function() {
             calls <<- calls + 1L
-            calls
+            2L + (calls - 1L) * delta
           }
-          rows <- x[row_index():row_index(), ]
+          rows <- x[seq(row_index(), row_index(), by = 1L), ]
           sum(rows) + calls
         }
       <environment: 0x0>
     Code
       cat(fsub)
     Output
-      subroutine fn(x, out_, x__dim_1_, x__dim_2_) bind(c)
-        use iso_c_binding, only: c_double, c_int
+      subroutine fn(x, delta, out_, x__dim_1_, x__dim_2_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_double, c_int, c_null_char
         implicit none
       
         ! manifest start
@@ -313,8 +313,12 @@
         integer(c_int), intent(in), value :: x__dim_1_
         integer(c_int), intent(in), value :: x__dim_2_
       
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
         ! args
         real(c_double), intent(in) :: x(x__dim_1_, x__dim_2_)
+        integer(c_int), intent(in) :: delta
         real(c_double), intent(out) :: out_
       
         ! locals
@@ -331,7 +335,12 @@
       
           call row_index(btmp1_)
           call row_index(btmp2_)
-          rows = x(btmp1_:btmp2_:sign(1, btmp2_-btmp1_), :)
+      if (((btmp2_ /= btmp1_) .and. (sign(1_c_int, merge(int(1_c_int, kind=c_int), 1_c_int, btmp1_ /= btmp2_)) /= sign(1_c_int, btmp2_ -&
+      & btmp1_)))) then
+            call quickr_set_error_msg("wrong sign in 'by' argument in x[seq(a, b, by)]")
+            return
+          end if
+          rows = x(btmp1_:btmp2_:merge(int(1_c_int, kind=c_int), 1_c_int, btmp1_ /= btmp2_), :)
         end block
         out_ = (sum(rows) + calls)
       
@@ -343,8 +352,18 @@
             integer(c_int), intent(out) :: res
       
             calls = (calls + 1_c_int)
-            res = calls
+            res = (2_c_int + (((calls - 1_c_int)) * delta))
           end subroutine
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
       end subroutine
     Code
       cat(cwrapper)
@@ -356,9 +375,11 @@
       
       extern void fn(
         const double* const x__,
+        const int* const delta__,
         double* const out___,
         const R_len_t x__dim_1_,
-        const R_len_t x__dim_2_);
+        const R_len_t x__dim_2_,
+        char* quickr_err_msg);
       
       SEXP fn_(SEXP _args) {
         // x
@@ -377,15 +398,36 @@
         const int x__dim_1_ = x__dim_[0];
         const int x__dim_2_ = x__dim_[1];
         
+        // delta
+        _args = CDR(_args);
+        SEXP delta = CAR(_args);
+        if (TYPEOF(delta) != INTSXP) {
+          Rf_error("typeof(delta) must be 'integer', not '%s'", Rf_type2char(TYPEOF(delta)));
+        }
+        const int* const delta__ = INTEGER(delta);
+        const R_xlen_t delta__len_ = Rf_xlength(delta);
+        
+        if (delta__len_ != 1)
+          Rf_error("length(delta) must be 1, not %0.f",
+                    (double)delta__len_);
         const R_xlen_t out___len_ = (1);
         SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
         double* out___ = REAL(out_);
         
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
         fn(
           x__,
+          delta__,
           out___,
           x__dim_1_,
-          x__dim_2_);
+          x__dim_2_,
+          quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
         
         UNPROTECT(1);
         return out_;

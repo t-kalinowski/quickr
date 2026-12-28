@@ -82,14 +82,31 @@ value_length_expr <- function(value) {
   reduce(dims, \(d1, d2) call("*", d1, d2))
 }
 
+# Arithmetic can use different temporaries on each evaluation. Only RNG
+# and calls to local functions can produce different indices here.
+seq_bound_is_repeatable <- function(x, scope) {
+  if (!is.call(x)) {
+    return(TRUE)
+  }
+  op <- unwrap_parens(x[[1L]])
+  if (
+    !is.symbol(op) ||
+      identical(op, quote(runif)) ||
+      inherits(scope[[as.character(op)]], LocalClosure)
+  ) {
+    return(FALSE)
+  }
+  all(map_lgl(as.list(x)[-1L], seq_bound_is_repeatable, scope = scope))
+}
+
 # Compute the length expression for a seq-like construct.
 # Used by: r2f-sequences.R
-seq_like_length_expr <- function(from, to, by = NULL) {
+seq_like_length_expr <- function(from, to, by = NULL, scope = NULL) {
   if (is.null(from) || is.null(to) || is_missing(from) || is_missing(to)) {
     return(NA_integer_)
   }
-  if (identical(from, to)) {
-    return(1L)
+  if (identical(unwrap_parens(from), unwrap_parens(to))) {
+    return(if (seq_bound_is_repeatable(from, scope)) 1L else NA_integer_)
   }
 
   if (
@@ -167,7 +184,7 @@ seq_like_parse <- function(name, args, scope) {
       args <- whole_doubles_to_ints(args)
       from <- args[[1L]]
       to <- args[[2L]]
-      len_expr <- seq_like_length_expr(from, to)
+      len_expr <- seq_like_length_expr(from, to, scope = scope)
       list(
         kind = ":",
         from = from,
@@ -196,14 +213,14 @@ seq_like_parse <- function(name, args, scope) {
         stop("seq() requires both `from` and `to`", call. = FALSE)
       }
 
-      if (is_scalar_integer(by) && identical(by, 0L)) {
-        if (is.null(from) || is.null(to) || !identical(from, to)) {
+      len_expr <- seq_like_length_expr(from, to, by, scope)
+      if (identical(unwrap_parens(by), 0L)) {
+        if (!identical(len_expr, 1L)) {
           stop("invalid '(to - from)/by'", call. = FALSE)
         }
         by <- NULL
       }
 
-      len_expr <- seq_like_length_expr(from, to, by)
       list(
         kind = "seq",
         from = from,
@@ -242,8 +259,8 @@ seq_like_r2f <- function(
   state <- switch(
     kind,
     `:` = {
-      from <- r2f(info$from, scope, ...)
-      to <- r2f(info$to, scope, ...)
+      from <- lower_r2f_operand_in_order(info$from, scope, ...)
+      to <- lower_r2f_operand_in_order(info$to, scope, ...)
       list(
         from = from,
         to = to,
@@ -253,12 +270,12 @@ seq_like_r2f <- function(
       )
     },
     seq = {
-      from <- r2f(info$from, scope, ...)
-      to <- r2f(info$to, scope, ...)
+      from <- lower_r2f_operand_in_order(info$from, scope, ...)
+      to <- lower_r2f_operand_in_order(info$to, scope, ...)
       by <- if (is.null(info$by)) {
         Fortran(glue("sign(1, {to}-{from})"), Variable("integer"))
       } else {
-        r2f(info$by, scope, ...)
+        lower_r2f_operand_in_order(info$by, scope, ...)
       }
 
       if (
@@ -325,16 +342,6 @@ seq_like_r2f <- function(
   by <- state$by
   len_expr <- state$len_expr
   omit_step <- state$omit_step
-
-  # Identical calls can yield different bounds. Separate temporaries
-  # mean we cannot infer a singleton range from the R expressions.
-  if (
-    is.call(info$from) &&
-      identical(info$from, info$to) &&
-      !identical(as.character(from), as.character(to))
-  ) {
-    len_expr <- NA_integer_
-  }
 
   context <- context %||% r2f_iterable_context(list(...)$calls)
   if (is.null(context)) {
@@ -438,10 +445,6 @@ check_subscript_range_bounds <- function(info, from, to, by_f, hoist, scope) {
   from_lit <- lit(info$from)
   to_lit <- lit(info$to)
   by_lit <- if (is.null(info$by)) 1L else lit(info$by)
-  same_endpoint <- identical(
-    unwrap_parens(info$from),
-    unwrap_parens(info$to)
-  )
 
   bounds_msg <- "index ranges in x[a:b] must have bounds >= 1"
   if (isTRUE(from_lit < 1L) || isTRUE(to_lit < 1L)) {
@@ -474,7 +477,7 @@ check_subscript_range_bounds <- function(info, from, to, by_f, hoist, scope) {
   # the direction -- the emitted section would be zero-length while the
   # claimed length is not; that case is checkable at runtime. All-literal
   # ranges were already validated by seq_like_length_expr() at compile time.
-  if (!is.null(info$by) && !same_endpoint) {
+  if (!is.null(info$by) && !identical(info$len_expr, 1L)) {
     if (is.na(by_lit)) {
       stop(
         "seq() in x[...] requires a literal `by` step ",
