@@ -2,9 +2,8 @@
 # Handlers for subscripting operations: [
 
 # --- Shared subscript lowering ---
-# The read side (the `[` handler below) and the write side
-# (compile_subset_designator() in r2f-closures.R) lower subscripts with
-# the same helpers so the two paths cannot drift.
+# Both the `[` handler and compile_subset_designator() in
+# r2f-subscript-assign.R lower subscripts with these helpers.
 
 # Fortran subscripts must be integers; coerce a double subscript
 # expression with a c_ptrdiff_t cast. (Not cast_to_mode(), which refuses
@@ -376,9 +375,7 @@ check_subscript_expr <- function(e, extent = NULL) {
 }
 
 # Validate every non-missing subscript in `idx_args` against `base_var`'s
-# statically known extents. The single entry point for both the read side
-# (the `[` handler) and the write side (compile_subset_designator() in
-# r2f-closures.R), so read and write subscripts validate identically.
+# statically known extents. Both reads and writes use this check.
 check_subscript_exprs <- function(base_var, idx_args) {
   extents <- subscript_axis_extents(base_var, length(idx_args))
   for (i in seq_along(idx_args)) {

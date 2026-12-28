@@ -358,7 +358,7 @@ register_r2f_handler(
 # `x[i] <<- v`) to its host-scope Variable: the name must not shadow a
 # closure formal or the closure's output variable, and must already exist
 # in the enclosing quick() scope. Marks the host variable modified.
-# Used by: `<<-`, `[<<-`, compile_subscript_lhs() (r2f-closures.R)
+# Used by: `<<-`, `[<<-`, compile_subscript_lhs() (r2f-subscript-assign.R)
 resolve_superassign_target <- function(name, scope) {
   formal_names <- names(formals(scope_closure(scope))) %||% character()
   if (name %in% formal_names) {
