@@ -1,5 +1,35 @@
 skip_on_cran()
 
+test_that("drop = FALSE keeps omitted axes when slicing a matrix", {
+  fn <- function(x, lo, hi) {
+    declare(
+      type(x = double(NA, NA)),
+      type(lo = integer(1)),
+      type(hi = integer(1))
+    )
+    x[lo:hi, , drop = FALSE]
+  }
+
+  x <- matrix(as.double(1:6), 3, 2)
+  expect_translation_snapshots(fn)
+  expect_quick_identical(
+    fn,
+    list(x, 3L, 2L),
+    list(x, 1L, 1L),
+    list(matrix(double(), 3, 0), 1L, 2L)
+  )
+})
+
+test_that("drop = TRUE drops only omitted axes known to be singletons", {
+  fn <- function(x) {
+    declare(type(x = double(NA, 1)))
+    x[,, drop = TRUE]
+  }
+
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, list(matrix(as.double(1:3), 3, 1)))
+})
+
 test_that("subscript drop=TRUE drops length-1 ranges like 1:1", {
   fn <- function(x) {
     declare(type(x = double(1, 1, 2, 3, 4)))

@@ -28,7 +28,9 @@ cast_subscript_to_integer <- function(sub) {
 # inside an array designator.
 lower_subscript_args <- function(idx_args, base_dims, scope, ..., hoist) {
   idxs <- whole_doubles_to_ints(idx_args)
-  imap(idxs, function(idx, i) {
+  # Removing a named drop argument can leave empty names. Axis indices
+  # must be positional for both this pass and the next imap().
+  imap(unname(idxs), function(idx, i) {
     if (is_missing(idx)) {
       Fortran(":", Variable("integer", base_dims[[i]]))
     } else {
@@ -188,6 +190,10 @@ r2f_handlers[["["]] <- function(
           # triplet subscript (1:1) as an array section, so the rank would not
           # be reduced. Scalarize the index so the generated Fortran rank
           # matches the dropped R result.
+          if (is_missing(idx_args[[i]])) {
+            # A colon would retain this singleton axis in Fortran.
+            return(Fortran("1_c_int", Variable("integer")))
+          }
           r <- attr(subscript, "r", exact = TRUE)
           while (is_call(r, quote(`(`)) && length(r) == 2L) {
             r <- r[[2L]]

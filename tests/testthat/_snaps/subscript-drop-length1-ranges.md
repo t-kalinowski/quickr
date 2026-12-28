@@ -1,0 +1,190 @@
+# drop = FALSE keeps omitted axes when slicing a matrix
+
+    Code
+      fn
+    Output
+      function(x, lo, hi) {
+          declare(
+            type(x = double(NA, NA)),
+            type(lo = integer(1)),
+            type(hi = integer(1))
+          )
+          x[lo:hi, , drop = FALSE]
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, lo, hi, out_, x__dim_1_, x__dim_2_) bind(c)
+        use iso_c_binding, only: c_double, c_int
+        implicit none
+      
+        ! manifest start
+        ! sizes
+        integer(c_int), intent(in), value :: x__dim_1_
+        integer(c_int), intent(in), value :: x__dim_2_
+      
+        ! args
+        real(c_double), intent(in) :: x(x__dim_1_, x__dim_2_)
+        integer(c_int), intent(in) :: lo
+        integer(c_int), intent(in) :: hi
+        real(c_double), intent(out) :: out_((abs((hi - lo)) + 1), x__dim_2_)
+        ! manifest end
+      
+      
+        out_ = x(lo:hi:sign(1, hi-lo), :)
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const double* const x__,
+        const int* const lo__,
+        const int* const hi__,
+        double* const out___,
+        const R_len_t x__dim_1_,
+        const R_len_t x__dim_2_);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const double* const x__ = REAL(x);
+        const int* const x__dim_ = ({
+        SEXP dim_ = Rf_getAttrib(x, R_DimSymbol);
+        if (Rf_length(dim_) != 2) Rf_error(
+          "x must be a 2D-array, but length(dim(x)) is %i",
+          (int) Rf_length(dim_));
+        INTEGER(dim_);});
+        const int x__dim_1_ = x__dim_[0];
+        const int x__dim_2_ = x__dim_[1];
+        
+        // lo
+        _args = CDR(_args);
+        SEXP lo = CAR(_args);
+        if (TYPEOF(lo) != INTSXP) {
+          Rf_error("typeof(lo) must be 'integer', not '%s'", Rf_type2char(TYPEOF(lo)));
+        }
+        const int* const lo__ = INTEGER(lo);
+        const R_xlen_t lo__len_ = Rf_xlength(lo);
+        
+        // hi
+        _args = CDR(_args);
+        SEXP hi = CAR(_args);
+        if (TYPEOF(hi) != INTSXP) {
+          Rf_error("typeof(hi) must be 'integer', not '%s'", Rf_type2char(TYPEOF(hi)));
+        }
+        const int* const hi__ = INTEGER(hi);
+        const R_xlen_t hi__len_ = Rf_xlength(hi);
+        
+        if (lo__len_ != 1)
+          Rf_error("length(lo) must be 1, not %0.f",
+                    (double)lo__len_);
+        if (hi__len_ != 1)
+          Rf_error("length(hi) must be 1, not %0.f",
+                    (double)hi__len_);
+        const int _as_int_hi = Rf_asInteger(hi);
+        const int _as_int_lo = Rf_asInteger(lo);
+        const R_xlen_t out___len_ = (((((_as_int_hi - _as_int_lo)) < 0 ? -((_as_int_hi - _as_int_lo)) : ((_as_int_hi - _as_int_lo))) + 1)) * (x__dim_2_);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        {
+          const SEXP _dim_sexp = PROTECT(Rf_allocVector(INTSXP, 2));
+          int* const _dim = INTEGER(_dim_sexp);
+          _dim[0] = ((((_as_int_hi - _as_int_lo)) < 0 ? -((_as_int_hi - _as_int_lo)) : ((_as_int_hi - _as_int_lo))) + 1);
+          _dim[1] = x__dim_2_;
+          Rf_dimgets(out_, _dim_sexp);
+        }
+        
+        fn(
+          x__,
+          lo__,
+          hi__,
+          out___,
+          x__dim_1_,
+          x__dim_2_);
+        
+        UNPROTECT(2);
+        return out_;
+      }
+
+# drop = TRUE drops only omitted axes known to be singletons
+
+    Code
+      fn
+    Output
+      function(x) {
+          declare(type(x = double(NA, 1)))
+          x[,, drop = TRUE]
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, out_, x__dim_1_) bind(c)
+        use iso_c_binding, only: c_double, c_int
+        implicit none
+      
+        ! manifest start
+        ! sizes
+        integer(c_int), intent(in), value :: x__dim_1_
+      
+        ! args
+        real(c_double), intent(in) :: x(x__dim_1_, 1)
+        real(c_double), intent(out) :: out_(x__dim_1_)
+        ! manifest end
+      
+      
+        out_ = x(:, 1_c_int)
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const double* const x__,
+        double* const out___,
+        const R_len_t x__dim_1_);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const double* const x__ = REAL(x);
+        const int* const x__dim_ = ({
+        SEXP dim_ = Rf_getAttrib(x, R_DimSymbol);
+        if (Rf_length(dim_) != 2) Rf_error(
+          "x must be a 2D-array, but length(dim(x)) is %i",
+          (int) Rf_length(dim_));
+        INTEGER(dim_);});
+        const int x__dim_1_ = x__dim_[0];
+        const int x__dim_2_ = x__dim_[1];
+        
+        if (x__dim_2_ != 1)
+          Rf_error("dim(x)[2] must be 1, not %0.f",
+                    (double)x__dim_2_);
+        const R_xlen_t out___len_ = x__dim_1_;
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        fn(x__, out___, x__dim_1_);
+        
+        UNPROTECT(1);
+        return out_;
+      }
+

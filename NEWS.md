@@ -13,6 +13,10 @@
   array and other arguments that share it. Replacement also compiles when
   the modified array is not returned.
 
+- Matrix and array slices such as `x[lo:hi, , drop = FALSE]` now compile
+  and keep all columns, even for a single row. With `drop = TRUE`, an
+  omitted subscript on a known singleton axis now drops that axis.
+
 - Elementwise operations now accept equally shaped empty arrays and scalar
   operations on empty arrays. Vector-matrix operations also accept empty rows
   or columns when the vector spans the matrix's rows. These cases preserve R's
