@@ -246,6 +246,15 @@ compile_internal_subroutine <- function(
           res_name <- paste0(res_name, "_")
         }
         res_var@name <- res_name
+        if (is.null(res_var@mode)) {
+          res_var@mode <- expr@value@mode
+          res_var@dims <- lapply(expr@value@dims, declared_dim)
+        }
+        # An inferred logical result written to an R output needs integer
+        # storage. Its mode is known now, before rendering the declaration.
+        if (res_var@is_return && identical(res_var@mode, "logical")) {
+          res_var@logical_as_int <- TRUE
+        }
         proc_scope[[res_name]] <- res_var
         arg_names <- c(arg_names, res_name)
       }
@@ -254,11 +263,6 @@ compile_internal_subroutine <- function(
     if (body_failed) {
       assign_code <- h$render("")
     } else if (!is.null(res_var)) {
-      if (is.null(res_var@mode)) {
-        res_var@mode <- expr@value@mode
-        res_var@dims <- lapply(expr@value@dims, declared_dim)
-        proc_scope[[res_name]] <- res_var
-      }
       if (!identical(expr@value@mode, res_var@mode)) {
         stop(
           "closure result mode (",
@@ -1178,8 +1182,6 @@ compile_closure_call_assignment <- function(
   optional_args <- call_info$optional_args
   args_present <- call_info$args_present
 
-  return_names <- scope_get(scope, "return_names", default = character()) %||%
-    character()
   res_var <- if (target_exists) {
     out <- Variable(
       mode = target_var@mode,
@@ -1192,7 +1194,7 @@ compile_closure_call_assignment <- function(
     }
     out
   } else {
-    Variable()
+    Variable(is_return = target_name %in% scope_state(scope)$return_names)
   }
 
   proc <- compile_local_closure_proc(
@@ -1221,30 +1223,11 @@ compile_closure_call_assignment <- function(
     }
     target_var <- Variable(
       mode = inferred_res_var@mode,
-      dims = inferred_res_var@dims
+      dims = inferred_res_var@dims,
+      name = target_fortran_name,
+      r_name = target_name,
+      logical_as_int = logical_as_int(inferred_res_var)
     )
-    target_var@r_name <- target_name
-    target_var@name <- target_fortran_name
-    if (
-      identical(inferred_res_var@mode, "logical") &&
-        target_name %in% return_names
-    ) {
-      target_var@logical_as_int <- TRUE
-      # Recompile with the correct storage for the output dummy argument.
-      res_var <- Variable(mode = target_var@mode, dims = target_var@dims)
-      res_var@r_name <- target_name
-      res_var@name <- target_fortran_name
-      res_var@logical_as_int <- TRUE
-      proc <- compile_local_closure_proc(
-        closure_name,
-        closure_obj,
-        scope,
-        formal_vars = formal_vars,
-        res_var = res_var,
-        optional_args = optional_args,
-        defer_errors = defer_errors
-      )
-    }
     scope[[target_name]] <- target_var
   }
 
@@ -1407,7 +1390,7 @@ compile_sapply_assignment <- function(
     }
     res_out
   } else {
-    Variable()
+    Variable(is_return = out_name %in% scope_state(scope)$return_names)
   }
 
   proc <- compile_internal_subroutine(
@@ -1429,20 +1412,6 @@ compile_sapply_assignment <- function(
       stop("internal error: could not infer sapply() output type")
     }
     res_var <- inferred
-
-    return_names <- scope_get(scope, "return_names", default = character()) %||%
-      character()
-    if (res_var@mode == "logical" && out_name %in% return_names) {
-      res_var@logical_as_int <- TRUE
-      proc <- compile_internal_subroutine(
-        proc_name,
-        closure_obj,
-        formal_vars,
-        res_var,
-        forbid_superassign = out_name,
-        defer_errors = hoist$defer_errors
-      )
-    }
 
     if (is.null(iterable_len_expr) || is_scalar_na(iterable_len_expr)) {
       stop("sapply() requires a vector input with a known length")
