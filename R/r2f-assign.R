@@ -78,31 +78,6 @@ allocate_deferred_fill <- function(target, value, hoist, scope) {
   ))
 }
 
-# Ordinary writers rely on storage provided by the subroutine prologue.
-# Record this independently of point allocation so a later conditional
-# BLAS/LAPACK write cannot suppress an earlier initializer's allocation.
-require_local_assignment_allocation <- function(name, scope) {
-  var <- get0(name, scope, inherits = FALSE)
-  if (
-    !identical(scope_kind(scope), "subroutine") ||
-      !inherits(var, Variable) ||
-      var@is_external
-  ) {
-    return(invisible())
-  }
-  ordinary_assignments <- scope_get(
-    scope,
-    "ordinary_local_assignment_names",
-    character()
-  )
-  scope_set(
-    scope,
-    "ordinary_local_assignment_names",
-    unique(c(ordinary_assignments, var@name))
-  )
-  invisible()
-}
-
 register_r2f_handler(
   "<-",
   function(args, scope, ..., hoist = NULL) {
