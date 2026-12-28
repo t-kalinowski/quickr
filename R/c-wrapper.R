@@ -789,42 +789,6 @@ as_friendly_size_expression <- function(d) {
   deparse1(d)
 }
 
-closure_return_var_names <- function(closure) {
-  return_var_expr <- last(body(closure))
-  if (is.symbol(return_var_expr)) {
-    val <- as.character(return_var_expr)
-    # Return named to keep interface consistent
-    return(setNames(val, val))
-  }
-  if (is_call(return_var_expr, quote(list))) {
-    args <- as.list(return_var_expr)[-1L]
-    if (length(args) == 0L) {
-      stop("return list must contain at least one element")
-    }
-    vals <- map_chr(args, as.character)
-    nms <- names(args)
-    if (is.null(nms)) {
-      nms <- rep("", length(vals))
-    }
-    # validate names are syntactic when provided
-    if (any(nzchar(nms))) {
-      bad <- nzchar(nms) & make.names(nms) != nms
-      if (any(bad)) {
-        stop(
-          "only syntactic names are valid, encountered: ",
-          paste0(nms[bad], sep = ", ")
-        )
-      }
-    }
-    # Use provided names when present; fallback to symbol names
-    # nms <- ifelse(nzchar(nms), nms, vals)
-    return(setNames(vals, nms))
-  }
-  ## is it redundent ? new_fortran_subroutine also errors ?
-  stop("return value must be a symbol or list of symbols")
-}
-
-
 fsub_arg_var_c_type <- function(var) {
   type <- switch(
     var@mode,
