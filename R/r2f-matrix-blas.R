@@ -355,17 +355,7 @@ resolve_blas_output <- function(
         logical_is_c_int = logical_is_c_int
       )
   ) {
-    # Keep existing prologue allocations when enabling symbolic reuse. A local
-    # already allocated at BLAS statements may still be unallocated after an
-    # untaken branch; allocate it before asking SIZE() for its stored extents.
-    point_allocated <- scope_get(
-      scope,
-      "point_allocated_local_names",
-      character()
-    )
-    if ((at_point && !length(shape_checks)) || dest@name %in% point_allocated) {
-      allocate_reusable_local_output_at_point(dest, scope, hoist)
-    }
+    allocate_blas_local(dest, scope, hoist, at_point && !length(shape_checks))
     for (condition in shape_checks) {
       emit_quickr_error_if(
         condition,

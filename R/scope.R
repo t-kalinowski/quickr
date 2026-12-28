@@ -11,7 +11,7 @@ new_ordered_env <- function(parent = emptyenv()) {
   # outputs). When logical, quickr represents these using integer storage.
   if (inherits(value, Variable)) {
     return_names <- if (inherits(x, "quickr_scope")) {
-      scope_get(x, "return_names")
+      scope_state(x)$return_names
     } else {
       attr(x, "return_names", exact = TRUE)
     }
@@ -80,6 +80,8 @@ new_scope <- function(
   state$openmp <- NULL
   if (kind == "subroutine") {
     state$root <- scope
+    state$ordinary_writes <- character()
+    state$point_allocations <- character()
     state$internal_procs <- list()
     state$proc_index <- 0L
     state$source_names <- tolower(source_names)
@@ -159,14 +161,13 @@ scope_return_var_names <- function(scope) {
 
 #' @export
 `@.quickr_scope` <- function(x, name) {
-  name <- as.character(name)
-  scope_get(x, name)
+  scope_state(x)[[as.character(name)]]
 }
 
 #' @export
 `@<-.quickr_scope` <- function(x, name, value) {
-  name <- as.character(name)
-  scope_set(x, name, value)
+  state <- scope_state(x)
+  state[[as.character(name)]] <- value
   x
 }
 

@@ -1,38 +1,8 @@
-### local variables with unspecified size are 'allocatable'. If they are bound
-### to a named symbol, the manifest must mark it as allocatable.
-###
-### Generally, if an expression produces an array of unspecified size, even if
-### it's never bound, it's still 'allocatable'. For example, an inline fortran
-### `pack()` call likely still produces a corresponding `malloc()` in the
-### generated code, regardless of if the output of `pack()` is bound to
-### a symbol (in the case of pack specifically, the malloc is behind a
-### _gfortran_pack() call.
-###
-### We can potentially link/mask `_malloc` and `_free` with a custom one that
-### uses R_alloc(), which will automatically free after the .External() call
-### returns. We can also pass along -fstack-arrays to gfortran and flang-new
-### (llvm), and that will mostly get rid most of the malloc calls, instead
-### allocating arrays on the C stack (which will automatically free on
-### return/lngjmp), but that will run into issues with larger arrays (especially
-### on windows)
-###
-### local vars of undefined sizes are allocatable. These will typically be
-### allocated on the c stack if they are not too large, but may include a
-### malloc+free call if they are large. Those might leak if we lngjmp
-### away (e.g., due to an interrupt). This potential leak is a non-issue for
-### now, since interrupts aren't supported yet, so there is no risk of lngjmp.
-###
-### When we do add support for interruptable quick functions, this potential
-### leak could be guarded against by:
-###
-### a) linking malloc -> R_alloc() for the fortran compilation unit which
-### would make the memory automatically be released after .External()
-### return. Note that unlinke malloc(), R_alloc() is not thread safe, so we would need
-### additional work for a `do concurrent` context to be supported.
-###
-### b) forcing all arrays to be stack allocated with -fstack-arrays passed
-### to the gfortran/flang-new. This is not a great, since c stack limits are
-### typically "small" and enforced by the OS.
+# Automatic arrays with runtime sizes can overflow the stack on flang.
+# Allocate large or dynamic locals explicitly when their sizes are known.
+# Deferred shapes can instead allocate on assignment. Fortran releases
+# allocatables on normal scope exit. Future interrupt support must also
+# account for compiler-created temporaries and exits through longjmp.
 
 block_tmp_allocatable_threshold <- 16L
 
@@ -57,10 +27,6 @@ var_element_count <- function(var) {
     return(NA_integer_)
   }
   prod(as.numeric(sizes))
-}
-
-block_tmp_element_count <- function(var) {
-  var_element_count(var)
 }
 
 var_storage_bytes <- function(var) {
@@ -135,7 +101,7 @@ block_tmp_allocatable <- function(
     return(FALSE)
   }
 
-  n_elements <- block_tmp_element_count(var)
+  n_elements <- var_element_count(var)
   is.na(n_elements) || n_elements > max_stack_elements
 }
 
@@ -151,70 +117,45 @@ block_tmp_allocation_lines <- function(vars, scope) {
   unlist(allocs, use.names = FALSE)
 }
 
-# Ordinary writers rely on storage provided by the subroutine prologue.
-# Record this independently of point allocation so a later conditional
-# BLAS/LAPACK write cannot suppress an earlier initializer's allocation.
-require_local_assignment_allocation <- function(name, scope) {
+# Ordinary assignments, including scalar fills, rely on storage supplied
+# by the prologue. Track them independently of the order of BLAS writes.
+record_ordinary_assignment <- function(name, scope) {
+  state <- scope_state(scope)
   var <- get0(name, scope, inherits = FALSE)
   if (
-    !identical(scope_kind(scope), "subroutine") ||
-      !inherits(var, Variable) ||
-      var@is_external
+    state$kind == "subroutine" && inherits(var, Variable) && !var@is_external
   ) {
-    return(invisible())
+    state$ordinary_writes <- union(state$ordinary_writes, tolower(var@name))
   }
-  ordinary_assignments <- scope_get(
-    scope,
-    "ordinary_local_assignment_names",
-    character()
-  )
-  scope_set(
-    scope,
-    "ordinary_local_assignment_names",
-    unique(c(ordinary_assignments, var@name))
-  )
   invisible()
 }
 
-# Locals written only through BLAS/LAPACK can allocate after its guards.
-# The manifest retains prologue allocation if ordinary assignments also
-# write this local; their shape checks and scalar fills require storage.
-allocate_reusable_local_output_at_point <- function(dest, scope, hoist) {
-  stopifnot(inherits(dest, Variable), inherits(scope, "quickr_scope"))
-  assert_hoist_env(hoist)
-
+# A conditional BLAS write may never run. Once we allocate at a write,
+# every later use as a BLAS destination needs the same allocation guard
+# before asking SIZE() for stored extents. Both reserved destinations
+# and existing bindings already mark return variables as external.
+allocate_blas_local <- function(dest, scope, hoist, at_point) {
+  state <- scope_state(scope)
+  name <- tolower(dest@name)
   if (
-    !identical(scope_kind(scope), "subroutine") ||
-      isTRUE(dest@is_external) ||
+    state$kind != "subroutine" ||
+      (!at_point && !name %in% state$point_allocations) ||
+      dest@is_external ||
       !is.na(var_element_count(dest)) ||
       !subroutine_local_allocatable(dest, scope)
   ) {
-    return(invisible(dest))
+    return(invisible())
   }
 
-  return_names <- scope_get(scope, "return_names", character()) %||%
-    character()
-  return_fortran_names <- vapply(
-    return_names,
-    fortranize_name,
-    character(1L)
-  )
-  if (tolower(dest@name) %in% tolower(return_fortran_names)) {
-    return(invisible(dest))
-  }
-
-  point_allocated <- scope_get(
-    scope,
-    "point_allocated_local_names",
-    character()
-  )
-  scope_set(
-    scope,
-    "point_allocated_local_names",
-    unique(c(point_allocated, dest@name))
-  )
+  state$point_allocations <- union(state$point_allocations, name)
   hoist$emit(glue(
     "if (.not. allocated({dest@name})) allocate({dest@name}({dims2f(dest@dims, scope)}))"
   ))
-  invisible(dest)
+}
+
+# Only locals allocated exclusively by their writers can skip the prologue.
+needs_prologue_allocation <- function(var, scope) {
+  state <- scope_state(scope)
+  name <- tolower(var@name)
+  name %in% state$ordinary_writes || !name %in% state$point_allocations
 }

@@ -175,15 +175,6 @@ emit_block <- function(decls, stmts) {
 r2f.scope <- function(scope, include_errors = FALSE) {
   return_var_names <- unname(scope_return_var_names(scope))
   vars <- scope_vars(scope)
-  point_allocated_local_names <- tolower(scope_get(
-    scope,
-    "point_allocated_local_names",
-    character()
-  ))
-  point_allocated_local_names <- setdiff(
-    point_allocated_local_names,
-    tolower(scope_get(scope, "ordinary_local_assignment_names", character()))
-  )
 
   local_allocs <- character()
   vars <- lapply(vars, function(var) {
@@ -230,7 +221,7 @@ r2f.scope <- function(scope, include_errors = FALSE) {
     if (isTRUE(heap_local)) {
       # Deferred-shape allocatable avoids large stack allocations (notably flang).
       dims <- sprintf("(%s)", str_flatten_commas(rep(":", var@rank)))
-      if (!tolower(var@name) %in% point_allocated_local_names) {
+      if (needs_prologue_allocation(var, scope)) {
         local_allocs <<- c(
           local_allocs,
           glue("allocate({var@name}({dims2f(var@dims, scope)}))")
