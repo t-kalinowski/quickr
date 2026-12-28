@@ -39,18 +39,6 @@ as_local_closure <- function(fun_expr, env, scope, name = NULL) {
   new_local_closure(eval(fun_expr, envir = env), scope, name = name)
 }
 
-scope_root <- function(scope) {
-  stopifnot(inherits(scope, "quickr_scope"))
-  while (
-    !identical(scope_kind(scope), "subroutine") &&
-      inherits(parent.env(scope), "quickr_scope")
-  ) {
-    scope <- parent.env(scope)
-  }
-  scope
-}
-
-
 compile_internal_subroutine <- function(
   proc_name,
   closure_obj,

@@ -36,6 +36,26 @@ scope_closure <- function(scope) {
   scope_get(scope, "closure")
 }
 
+scope_root <- function(scope) {
+  stopifnot(inherits(scope, "quickr_scope"))
+  while (
+    !identical(scope_kind(scope), "subroutine") &&
+      inherits(parent.env(scope), "quickr_scope")
+  ) {
+    scope <- parent.env(scope)
+  }
+  scope
+}
+
+scope_is_closure <- function(scope) {
+  inherits(scope, "quickr_scope") && identical(scope_kind(scope), "closure")
+}
+
+scope_vars <- function(scope) {
+  vars <- as.list(scope)
+  keep(vars, inherits, what = Variable)
+}
+
 scope_uses_rng <- function(scope) {
   isTRUE(scope_get(scope, "uses_rng", FALSE))
 }
@@ -221,33 +241,6 @@ scope_new_child <- function(scope, kind) {
   f <- scope_get(scope, "new_child")
   stopifnot(is.function(f))
   f(kind)
-}
-
-scope_unique_var <- function(scope, ...) {
-  f <- scope_get(scope, "get_unique_var")
-  stopifnot(is.function(f))
-  f(...)
-}
-
-scope_generated_fortran_names <- function(scope) {
-  registry <- scope_get(scope, "generated_name_state")
-  stopifnot(is.environment(registry))
-  registry$fortran_names
-}
-
-scope_reserve_fortran_name <- function(scope, name) {
-  stopifnot(is_string(name))
-  registry <- scope_get(scope, "generated_name_state")
-  registry$fortran_names <- union(registry$fortran_names, name)
-  registry$reserved_names <- union(registry$reserved_names, name)
-  invisible(name)
-}
-
-scope_unique_proc <- function(scope, prefix = "closure") {
-  stopifnot(is_string(prefix))
-  f <- scope_get(scope, "get_unique_proc")
-  stopifnot(is.function(f))
-  f(prefix = prefix)
 }
 
 scope_add_internal_proc <- function(scope, proc) {
