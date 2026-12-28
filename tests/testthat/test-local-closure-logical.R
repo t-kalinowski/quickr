@@ -101,4 +101,5 @@ test_that("a logical input can supply an optional closure argument", {
   }
 
   expect_quick_identical(fn, TRUE, FALSE)
+  expect_translation_snapshots(fn)
 })

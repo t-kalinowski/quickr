@@ -590,3 +590,87 @@
         return _ans;
       }
 
+# a logical input can supply an optional closure argument
+
+    Code
+      fn
+    Output
+      function(flag) {
+          declare(type(flag = logical(1)))
+          flip <- function(value = NULL) {
+            if (is.null(value)) {
+              value <- FALSE
+            }
+            !value
+          }
+          flip((flag))
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(flag, out_) bind(c)
+        use iso_c_binding, only: c_int
+        implicit none
+      
+        ! manifest start
+        ! args
+        integer(c_int), intent(in) :: flag ! logical
+        integer(c_int), intent(out) :: out_ ! logical
+        ! manifest end
+      
+      
+      
+        call flip(flag, out_)
+      
+        contains
+          subroutine flip(value, res)
+            use iso_c_binding, only: c_int
+            implicit none
+      
+            integer(c_int), intent(in), optional :: value ! logical
+            integer(c_int), intent(out) :: res ! logical
+            integer(c_int) :: value__local_ ! logical
+      
+            if (present(value)) then
+              value__local_ = value
+            end if
+            if ((.not. present(value))) then
+              value__local_ = .false.
+            end if
+            res = (.not. (value__local_/=0))
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(const int* const flag__, int* const out___);
+      
+      SEXP fn_(SEXP _args) {
+        // flag
+        _args = CDR(_args);
+        SEXP flag = CAR(_args);
+        if (TYPEOF(flag) != LGLSXP) {
+          Rf_error("typeof(flag) must be 'logical', not '%s'", Rf_type2char(TYPEOF(flag)));
+        }
+        const int* const flag__ = LOGICAL(flag);
+        const R_xlen_t flag__len_ = Rf_xlength(flag);
+        
+        if (flag__len_ != 1)
+          Rf_error("length(flag) must be 1, not %0.f",
+                    (double)flag__len_);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(LGLSXP, out___len_));
+        int* out___ = LOGICAL(out_);
+        
+        fn(flag__, out___);
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
