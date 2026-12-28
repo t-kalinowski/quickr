@@ -66,7 +66,7 @@ quickr_error_helper_fortran <- function(openmp = FALSE) {
   ))
 }
 
-quickr_error_fortran_lines <- function(message = NULL, scope = NULL) {
+quickr_error_fortran_lines <- function(message, scope) {
   msg <- message %||% "quickr error"
   stopifnot(is_string(msg))
   if (!nzchar(msg)) {
@@ -75,7 +75,7 @@ quickr_error_fortran_lines <- function(message = NULL, scope = NULL) {
   check_quickr_error_message_continuable(msg)
   msg_literal <- fortran_string_literal(msg)
   lines <- glue("call {quickr_error_setter_name()}({msg_literal})")
-  if (isTRUE(scope_in_openmp(scope))) {
+  if (scope_in_openmp(scope)) {
     lines <- c(lines, "!$omp cancel do")
   } else {
     lines <- c(lines, "return")
@@ -114,17 +114,13 @@ emit_quickr_error_if <- function(
 
 quickr_error_return_if_set <- function(
   scope,
-  openmp_depth = scope_openmp_depth(scope),
+  in_openmp = scope_in_openmp(scope),
   uses_errors = scope_uses_errors(scope_root(scope))
 ) {
   if (!uses_errors) {
     return("")
   }
-  if (is.null(openmp_depth)) {
-    openmp_depth <- 0L
-  }
-  openmp_depth <- max(as.integer(openmp_depth), 0L)
-  if (openmp_depth > 0L) {
+  if (in_openmp) {
     return(str_flatten_lines(
       glue("if ({quickr_error_msg_name()}(1) /= c_null_char) then"),
       "  !$omp cancel do",

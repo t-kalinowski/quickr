@@ -76,6 +76,7 @@ new_scope <- function(
   state$forbid_superassign <- forbid_superassign
   state$host_writes <- list()
   state$uses_errors <- FALSE
+  state$openmp <- NULL
   if (kind == "subroutine") {
     state$root <- scope
     state$internal_procs <- list()

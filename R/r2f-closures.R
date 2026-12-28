@@ -1553,21 +1553,13 @@ compile_sapply_assignment <- function(
   if (!is.null(parallel)) {
     scope_mark_uses_openmp(scope)
   }
-  error_check_inner <- if (is.null(parallel)) {
-    quickr_error_return_if_set(scope, uses_errors = proc$uses_errors)
-  } else {
-    quickr_error_return_if_set(
-      scope,
-      openmp_depth = scope_openmp_depth(scope) + 1L,
-      uses_errors = proc$uses_errors
-    )
-  }
+  error_check_inner <- quickr_error_return_if_set(
+    scope,
+    in_openmp = !is.null(parallel) || scope_in_openmp(scope),
+    uses_errors = proc$uses_errors
+  )
   error_check_after <- if (!is.null(parallel)) {
-    quickr_error_return_if_set(
-      scope,
-      openmp_depth = scope_openmp_depth(scope),
-      uses_errors = proc$uses_errors
-    )
+    quickr_error_return_if_set(scope, uses_errors = proc$uses_errors)
   } else {
     ""
   }
