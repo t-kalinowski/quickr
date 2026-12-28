@@ -151,6 +151,12 @@ binding does not change the checked extent. Scalar fills with unresolved
 dimensions remain outside these checks. Locals declared with `NA` dimensions
 can reallocate on same-rank whole-array assignment.
 
+Slices with identical bounds and stride select the same number of elements.
+For example, `x[lo:hi] - y[lo:hi]` needs no length check, even when `x`
+and `y` have different lengths. The indices must be valid for both inputs.
+In `x[lo:hi, ] - y[lo:hi, ]`, quickr still checks the column counts
+unless the declarations establish that they match.
+
 Keep other bindings' shapes stable and use valid, nonnegative constructor
 sizes. Do not rely on mismatched section replacements being rejected before
 a write.

@@ -397,6 +397,9 @@ seq_like_r2f <- function(
     } else {
       glue("{start}:{end}:{step}")
     }
+    # The lowered triplet includes the stride and distinguishes separate
+    # calls in a bound by the temporaries holding their results.
+    val@sections <- list(as.character(fr))
   } else {
     i <- scope_unique_var(scope, "integer")
     fr <- if (omit_step) {

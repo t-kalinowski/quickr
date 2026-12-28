@@ -775,6 +775,273 @@
         return out_;
       }
 
+# codegen: matching slices need no length check across different inputs
+
+    Code
+      fn
+    Output
+      function(x, y, lo, hi) {
+          declare(
+            type(x = double(NA)),
+            type(y = double(NA)),
+            type(lo = integer(1)),
+            type(hi = integer(1))
+          )
+          sum((x[lo:hi] - 2 * y[lo:hi])^2)
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, y, lo, hi, out_, x__len_, y__len_) bind(c)
+        use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! sizes
+        integer(c_ptrdiff_t), intent(in), value :: x__len_
+        integer(c_ptrdiff_t), intent(in), value :: y__len_
+      
+        ! args
+        real(c_double), intent(in) :: x(x__len_)
+        real(c_double), intent(in) :: y(y__len_)
+        integer(c_int), intent(in) :: lo
+        integer(c_int), intent(in) :: hi
+        real(c_double), intent(out) :: out_
+        ! manifest end
+      
+      
+        block
+          real(c_double) :: btmp1_
+      
+          btmp1_ = 2.0_c_double
+          out_ = sum((((x(lo:hi:sign(1, hi-lo)) - (2.0_c_double * y(lo:hi:sign(1, hi-lo))))) ** (btmp1_)))
+        end block
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const double* const x__,
+        const double* const y__,
+        const int* const lo__,
+        const int* const hi__,
+        double* const out___,
+        const R_xlen_t x__len_,
+        const R_xlen_t y__len_);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        // y
+        _args = CDR(_args);
+        SEXP y = CAR(_args);
+        if (TYPEOF(y) != REALSXP) {
+          Rf_error("typeof(y) must be 'double', not '%s'", Rf_type2char(TYPEOF(y)));
+        }
+        const double* const y__ = REAL(y);
+        const R_xlen_t y__len_ = Rf_xlength(y);
+        
+        // lo
+        _args = CDR(_args);
+        SEXP lo = CAR(_args);
+        if (TYPEOF(lo) != INTSXP) {
+          Rf_error("typeof(lo) must be 'integer', not '%s'", Rf_type2char(TYPEOF(lo)));
+        }
+        const int* const lo__ = INTEGER(lo);
+        const R_xlen_t lo__len_ = Rf_xlength(lo);
+        
+        // hi
+        _args = CDR(_args);
+        SEXP hi = CAR(_args);
+        if (TYPEOF(hi) != INTSXP) {
+          Rf_error("typeof(hi) must be 'integer', not '%s'", Rf_type2char(TYPEOF(hi)));
+        }
+        const int* const hi__ = INTEGER(hi);
+        const R_xlen_t hi__len_ = Rf_xlength(hi);
+        
+        if (lo__len_ != 1)
+          Rf_error("length(lo) must be 1, not %0.f",
+                    (double)lo__len_);
+        if (hi__len_ != 1)
+          Rf_error("length(hi) must be 1, not %0.f",
+                    (double)hi__len_);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        fn(
+          x__,
+          y__,
+          lo__,
+          hi__,
+          out___,
+          x__len_,
+          y__len_);
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
+# codegen: matching row slices still check independent column counts
+
+    Code
+      fn
+    Output
+      function(x, y, n) {
+          declare(
+            type(x = double(NA, NA)),
+            type(y = double(NA, NA)),
+            type(n = integer(1))
+          )
+          sum(x[seq_len(n), ] - y[seq_len(n), ])
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, y, n, out_, x__dim_1_, x__dim_2_, y__dim_1_, y__dim_2_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_double, c_int, c_null_char, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! sizes
+        integer(c_int), intent(in), value :: x__dim_1_
+        integer(c_int), intent(in), value :: x__dim_2_
+        integer(c_int), intent(in), value :: y__dim_1_
+        integer(c_int), intent(in), value :: y__dim_2_
+      
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
+        ! args
+        real(c_double), intent(in) :: x(x__dim_1_, x__dim_2_)
+        real(c_double), intent(in) :: y(y__dim_1_, y__dim_2_)
+        integer(c_int), intent(in) :: n
+        real(c_double), intent(out) :: out_
+        ! manifest end
+      
+      
+        if (size(x(1:n, :), 2, kind=c_ptrdiff_t) /= size(y(1:n, :), 2, kind=c_ptrdiff_t)) then
+          call quickr_set_error_msg("elementwise matrix operations require matching dimensions")
+          return
+        end if
+        out_ = sum((x(1:n, :) - y(1:n, :)))
+      
+        contains
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const double* const x__,
+        const double* const y__,
+        const int* const n__,
+        double* const out___,
+        const R_len_t x__dim_1_,
+        const R_len_t x__dim_2_,
+        const R_len_t y__dim_1_,
+        const R_len_t y__dim_2_,
+        char* quickr_err_msg);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const double* const x__ = REAL(x);
+        const int* const x__dim_ = ({
+        SEXP dim_ = Rf_getAttrib(x, R_DimSymbol);
+        if (Rf_length(dim_) != 2) Rf_error(
+          "x must be a 2D-array, but length(dim(x)) is %i",
+          (int) Rf_length(dim_));
+        INTEGER(dim_);});
+        const int x__dim_1_ = x__dim_[0];
+        const int x__dim_2_ = x__dim_[1];
+        
+        // y
+        _args = CDR(_args);
+        SEXP y = CAR(_args);
+        if (TYPEOF(y) != REALSXP) {
+          Rf_error("typeof(y) must be 'double', not '%s'", Rf_type2char(TYPEOF(y)));
+        }
+        const double* const y__ = REAL(y);
+        const int* const y__dim_ = ({
+        SEXP dim_ = Rf_getAttrib(y, R_DimSymbol);
+        if (Rf_length(dim_) != 2) Rf_error(
+          "y must be a 2D-array, but length(dim(y)) is %i",
+          (int) Rf_length(dim_));
+        INTEGER(dim_);});
+        const int y__dim_1_ = y__dim_[0];
+        const int y__dim_2_ = y__dim_[1];
+        
+        // n
+        _args = CDR(_args);
+        SEXP n = CAR(_args);
+        if (TYPEOF(n) != INTSXP) {
+          Rf_error("typeof(n) must be 'integer', not '%s'", Rf_type2char(TYPEOF(n)));
+        }
+        const int* const n__ = INTEGER(n);
+        const R_xlen_t n__len_ = Rf_xlength(n);
+        
+        if (n__len_ != 1)
+          Rf_error("length(n) must be 1, not %0.f",
+                    (double)n__len_);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
+        fn(
+          x__,
+          y__,
+          n__,
+          out___,
+          x__dim_1_,
+          x__dim_2_,
+          y__dim_1_,
+          y__dim_2_,
+          quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
 # codegen: independent matrix shapes retain equality guards
 
     Code

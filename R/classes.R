@@ -159,7 +159,12 @@ Variable := new_class(
     # Per-axis provenance to wrapper-validated input storage. Entries are NULL
     # or list(variable = <root R binding>, axis = <input axis>); shape-preserving
     # expressions and fixed-shape copies may retain them.
-    input_shape = new_property(NULL | class_list)
+    input_shape = new_property(NULL | class_list),
+
+    # Per-axis Fortran section triplets or NULL. Only inline expressions
+    # can use these bounds. Stored results keep their original extents
+    # even if the variables in the bounds change.
+    sections = new_property(NULL | class_list)
   ),
 
   validator = function(self) {

@@ -165,6 +165,9 @@ r2f_handlers[["%/%"]] <- function(args, scope, ..., hoist = NULL) {
         Fortran(glue("({left} / {right})"), out_val),
         hoist
       )
+      # The quotient now has its own storage. Its original slice bounds
+      # can change before the enclosing operator consumes the result.
+      out_val@sections <- NULL
       real_floor_expr(q)
     },
     stop_static_mode_error("%/% only implemented for numeric types", hoist)
