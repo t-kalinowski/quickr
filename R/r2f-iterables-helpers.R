@@ -323,7 +323,7 @@ seq_like_r2f <- function(
       if (n@value@mode != "integer" || !passes_as_scalar(n@value)) {
         stop("seq_len() expects an integer scalar")
       }
-      len_expr <- r2size(info$n, scope)
+      len_expr <- r2size(info$n, scope, sequence_count = TRUE)
       if (is_scalar_na(len_expr)) {
         len_expr <- NA_integer_
       }
@@ -384,14 +384,12 @@ seq_like_r2f <- function(
   if (is.null(len_expr) || is_scalar_na(len_expr)) {
     len_expr <- NA_integer_
   }
-  if (
-    context == "value" &&
-      is_wholenumber(len_expr) &&
-      identical(as.integer(len_expr), 1L)
-  ) {
-    len_expr <- call("+", 0L, 1L)
-  }
   val <- Variable("integer", list(len_expr))
+  if (context == "value" && passes_as_scalar(val)) {
+    # A length-one vector uses a scalar expression. Keep its true length
+    # visible through parentheses, rev() and other value consumers.
+    return(Fortran(as.character(cast_subscript_to_integer(from)), val))
+  }
 
   if (isTRUE(reversed)) {
     last <- glue("{from} + (({to} - {from}) / {by}) * {by}")

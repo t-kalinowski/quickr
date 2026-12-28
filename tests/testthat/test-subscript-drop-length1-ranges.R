@@ -104,6 +104,30 @@ test_that("subscript drop=TRUE drops length-1 ranges like 1:1", {
   expect_quick_identical(fn, list(x))
 })
 
+test_that("wrapped singleton ranges still drop their axes", {
+  fn <- function(x) {
+    declare(type(x = double(NA, NA, NA)))
+    x[rev(1:1), (2:2), , drop = TRUE]
+  }
+
+  expect_quick_identical(fn, array(as.double(1:12), c(3, 2, 2)))
+  expect_translation_snapshots(fn)
+})
+
+test_that("reassigned counts determine the number of selected rows", {
+  fn <- function(x, change) {
+    declare(type(x = double(NA, NA)), type(change = integer(1)))
+    n <- 1L
+    n <- n + change
+    copies <- n
+    c(sum(x[seq_len(n), ]), sum(x[rep.int(2L, copies), ]))
+  }
+
+  x <- matrix(as.double(1:6), 3, 2)
+  expect_quick_identical(fn, list(x, 1L), list(x, -1L))
+  expect_translation_snapshots(fn)
+})
+
 test_that("separate calls in a range can select more than one row", {
   fn <- function(x, delta) {
     declare(type(x = double(NA, NA)), type(delta = integer(1)))

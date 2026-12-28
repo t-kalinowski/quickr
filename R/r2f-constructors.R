@@ -265,7 +265,7 @@ r2f_handlers[["rep.int"]] <- function(args, scope, ..., hoist = NULL) {
     stop("rep.int() expects an integer scalar `times`", call. = FALSE)
   }
 
-  len_expr <- r2size(times_arg, scope)
+  len_expr <- r2size(times_arg, scope, sequence_count = TRUE)
   if (is.null(len_expr) || is_scalar_na(len_expr)) {
     len_expr <- NA_integer_
   }

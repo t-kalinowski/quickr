@@ -337,8 +337,6 @@ register_r2f_handler(
 
 # R evaluates the replacement before subscript effects. Snapshot it before
 # replaying hoisted indices, including when an index mutates its binding.
-# Singleton sequence replacements such as 1:1 still have array storage;
-# assigning them to scalar targets remains deferred.
 replacement_value_before_indices <- function(
   value,
   indices_hoist,
