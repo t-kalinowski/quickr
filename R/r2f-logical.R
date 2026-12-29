@@ -265,250 +265,47 @@ check_short_circuit_operand <- function(
   )
 }
 
-# TRUE when evaluating `e` eagerly is indistinguishable from R's lazy
-# right-operand evaluation: no side effects, no errors, no traps. A
-# conservative whitelist -- names, literals, and compositions of pure
-# non-trapping operations. Anything else (subscripts, %%/%/%, function
-# calls, ...) gets the conditional lowering.
-is_eager_safe_condition <- function(e, scope) {
-  # Only these modes have supported promotions throughout the whitelist.
-  # Other modes may fail during lowering even when the expression is pure.
-  eager_modes <- c("logical", "integer", "double")
+# Fortran can evaluate both sides of .and. and .or. Only use that form
+# when the right operand is scalar, logical and safe to evaluate eagerly.
+# Arithmetic subexpressions inside a comparison can also be numeric.
+is_eager_safe_condition <- function(e, scope, logical_only = TRUE) {
+  modes <- if (logical_only) "logical" else c("logical", "integer", "double")
   if (is.symbol(e)) {
     var <- get0(as.character(e), scope)
     return(
       inherits(var, Variable) &&
-        var@mode %in% eager_modes &&
+        var@mode %in% modes &&
         (passes_as_scalar(var) ||
           var@rank > 0L && all(vapply(var@dims, dim_is_one, logical(1L))))
     )
   }
   if (is.atomic(e) && length(e) == 1L) {
-    return(
-      typeof(e) %in% eager_modes && is.finite(e)
-    )
+    return(typeof(e) %in% modes && is.finite(e))
   }
-  if (!is.call(e) || !is.symbol(e[[1L]])) {
+
+  facts <- builtin_call_facts(e, scope)
+  if (is.null(facts) || !(length(e) - 1L) %in% facts$arity) {
     return(FALSE)
   }
-  op <- as.character(e[[1L]])
-  pure_ops <- c(
-    "(",
-    "!",
-    "&&",
-    "||",
-    "&",
-    "|",
-    "<",
-    "<=",
-    ">",
-    ">=",
-    "==",
-    "!=",
-    "+",
-    "-",
-    "*",
-    "abs"
+  if (logical_only && facts$kind == "arithmetic") {
+    return(FALSE)
+  }
+  logical_args <- switch(
+    facts$kind,
+    group = logical_only,
+    logical = ,
+    short_circuit = TRUE,
+    comparison = ,
+    arithmetic = FALSE,
+    return(FALSE)
   )
-  if (!op %in% pure_ops) {
-    return(FALSE)
-  }
-  if (inherits(scope[[op]], LocalClosure)) {
-    return(FALSE)
-  }
-  allowed <- lazy_builtin_arities[[op]]
-  if (!((length(e) - 1L) %in% allowed)) {
-    return(FALSE)
-  }
-  if (
-    !all(vapply(
-      as.list(e)[-1L],
-      is_eager_safe_condition,
-      logical(1L),
-      scope = scope
-    ))
-  ) {
-    return(FALSE)
-  }
-  if (op %in% c("!", "&&", "||", "&", "|", "<", "<=", ">", ">=")) {
-    return(is_statically_logical_condition(e, scope))
-  }
-  TRUE
-}
-
-is_statically_logical_condition <- function(e, scope) {
-  if (is.symbol(e)) {
-    var <- get0(as.character(e), scope)
-    return(inherits(var, Variable) && identical(var@mode, "logical"))
-  }
-  if (is.atomic(e)) {
-    return(is.logical(e) && length(e) == 1L)
-  }
-  if (!is.call(e) || !is.symbol(e[[1L]])) {
-    return(FALSE)
-  }
-  op <- as.character(e[[1L]])
-  args <- as.list(e)[-1L]
-  if (op == "(" && length(args) == 1L) {
-    return(is_statically_logical_condition(args[[1L]], scope))
-  }
-  if (op %in% c("==", "!=", "<", "<=", ">", ">=")) {
-    return(TRUE)
-  }
-  if (op == "!" && length(args) == 1L) {
-    return(is_statically_logical_condition(args[[1L]], scope))
-  }
-  if (op %in% c("&&", "||", "&", "|") && length(args) == 2L) {
-    return(all(vapply(
-      args,
-      is_statically_logical_condition,
-      logical(1L),
-      scope = scope
-    )))
-  }
-  FALSE
-}
-
-lazy_builtin_arities <- list(
-  `(` = 1L,
-  `$` = 2L,
-  `!` = 1L,
-  `&&` = 2L,
-  `||` = 2L,
-  `&` = 2L,
-  `|` = 2L,
-  `<` = 2L,
-  `<=` = 2L,
-  `>` = 2L,
-  `>=` = 2L,
-  `==` = 2L,
-  `!=` = 2L,
-  `+` = 1:2,
-  `-` = 1:2,
-  `*` = 2L,
-  `/` = 2L,
-  `^` = 2L,
-  `%%` = 2L,
-  `%/%` = 2L,
-  `%*%` = 2L,
-  `%o%` = 2L,
-  `:` = 2L,
-  sin = 1L,
-  cos = 1L,
-  tan = 1L,
-  tanh = 1L,
-  asin = 1L,
-  acos = 1L,
-  atan = 1L,
-  sqrt = 1L,
-  exp = 1L,
-  log = 1L,
-  floor = 1L,
-  ceiling = 1L,
-  trunc = 1L,
-  log10 = 1L,
-  abs = 1L,
-  Re = 1L,
-  Im = 1L,
-  Mod = 1L,
-  Arg = 1L,
-  Conj = 1L,
-  as.double = 1L,
-  as.integer = 1L,
-  array = 2:3,
-  cat = 1L,
-  chol2inv = 1L,
-  dim = 1L,
-  drop = 1L,
-  is.null = 1L,
-  ifelse = 3L,
-  length = 1L,
-  ncol = 1L,
-  nrow = 1L,
-  print = 1L,
-  rep.int = 2L,
-  rev = 1L,
-  seq_along = 1L,
-  seq_len = 1L,
-  t = 1L,
-  which.max = 1L,
-  which.min = 1L
-)
-
-lazy_builtin_min_arities <- list(
-  cbind = 1L,
-  rbind = 1L,
-  crossprod = 1L,
-  tcrossprod = 1L,
-  outer = 2L,
-  solve = 1L,
-  qr.solve = 2L,
-  chol = 1L,
-  forwardsolve = 2L,
-  backsolve = 2L
-)
-
-lazy_builtin_arity_error <- function(e, scope, recursive = TRUE) {
-  if (!is.call(e) || !is.symbol(e[[1L]])) {
-    return(NULL)
-  }
-
-  op <- as.character(e[[1L]])
-  allowed <- lazy_builtin_arities[[op]]
-  minimum <- lazy_builtin_min_arities[[op]]
-  is_builtin <- !inherits(scope[[op]], LocalClosure)
-  if (
-    is_builtin &&
-      !is.null(minimum) &&
-      length(e) - 1L < minimum
-  ) {
-    arity_words <- c("zero", "one", "two", "three")
-    minimum_word <- arity_words[[minimum + 1L]]
-    return(paste0(
-      "`",
-      op,
-      "` requires at least ",
-      minimum_word,
-      " argument",
-      if (minimum == 1L) "" else "s"
-    ))
-  }
-  if (
-    is_builtin &&
-      !is.null(allowed) &&
-      !((length(e) - 1L) %in% allowed)
-  ) {
-    arity_words <- c("zero", "one", "two", "three")
-    allowed_words <- arity_words[allowed + 1L]
-    expected <- if (length(allowed_words) == 1L) {
-      paste0(
-        "exactly ",
-        allowed_words,
-        " argument",
-        if (allowed == 1L) "" else "s"
-      )
-    } else {
-      paste0(str_flatten(allowed_words, " or "), " arguments")
-    }
-    return(paste0("`", op, "` requires ", expected))
-  }
-  if (!recursive) {
-    return(NULL)
-  }
-
-  args <- as.list(e)[-1L]
-  if (is_builtin && op %in% c("&&", "||") && length(args) == 2L) {
-    # A nested scalar short-circuit owns its right operand. Only its left
-    # operand is unconditionally evaluated when the nested call is reached.
-    args <- args[1L]
-  }
-  for (arg in args) {
-    error <- lazy_builtin_arity_error(arg, scope, recursive = TRUE)
-    if (!is.null(error)) {
-      return(error)
-    }
-  }
-  NULL
+  all(vapply(
+    as.list(e)[-1L],
+    is_eager_safe_condition,
+    logical(1L),
+    scope,
+    logical_args
+  ))
 }
 
 # Bindings and compiler annotations must be separate statements. Function
@@ -563,13 +360,7 @@ lower_short_circuit_operator <- function(
   )
 
   f <- if (op == "&&") ".and." else ".or."
-  rhs_arity_error <- lazy_builtin_arity_error(args[[2L]], scope)
-
-  if (
-    is.null(rhs_arity_error) &&
-      is_eager_safe_condition(args[[2L]], scope) &&
-      is_statically_logical_condition(args[[2L]], scope)
-  ) {
+  if (is_eager_safe_condition(args[[2L]], scope)) {
     # Fortran may evaluate both operands of .and./.or.; for a pure right
     # operand that is indistinguishable from short-circuiting, so keep
     # the compact infix form.
