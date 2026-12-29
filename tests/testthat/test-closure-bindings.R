@@ -103,9 +103,11 @@ test_that("a loop can edit its own copy of a captured array", {
   fn <- function(x) {
     declare(type(x = double(n)))
     edit <- function() {
-      x[1L] <<- 9
-      for (i in seq_along(x)) {
-        x[i] <- x[i] + 1
+      {
+        x[1L] <<- 9
+        for (i in seq_along(x)) {
+          x[i] <- x[i] + 1
+        }
       }
       x
     }
@@ -113,7 +115,7 @@ test_that("a loop can edit its own copy of a captured array", {
     list(x, y)
   }
   expect_translation_snapshots(fn)
-  expect_quick_identical(fn, c(10, 20, 40))
+  expect_quick_identical(fn, 10, c(10, 20, 40))
 })
 
 test_that("initializing a capture keeps the parallel directive on its loop", {

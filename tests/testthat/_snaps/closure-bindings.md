@@ -545,9 +545,11 @@
       function(x) {
           declare(type(x = double(n)))
           edit <- function() {
-            x[1L] <<- 9
-            for (i in seq_along(x)) {
-              x[i] <- x[i] + 1
+            {
+              x[1L] <<- 9
+              for (i in seq_along(x)) {
+                x[i] <- x[i] + 1
+              }
             }
             x
           }

@@ -67,11 +67,15 @@ compile_internal_subroutine <- function(
 }
 
 closure_statements <- function(fun) {
-  expr <- body(fun)
-  if (!is_call(expr, "{")) {
-    return(list(expr))
+  # Braces in a sequence introduce neither a binding nor a control-flow
+  # boundary. Keep each statement's position for capture initialization.
+  statements <- function(expr) {
+    if (!is_call(expr, "{")) {
+      return(list(expr))
+    }
+    unlist(lapply(as.list(expr)[-1L], statements), recursive = FALSE)
   }
-  stmts <- as.list(expr)[-1L]
+  stmts <- statements(body(fun))
   if (!length(stmts)) {
     stop("closure body must not be empty")
   }
