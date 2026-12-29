@@ -63,30 +63,21 @@ registered_fun_name <- function(expr, fun) {
 
 get_r2f_handler <- function(name) {
   stopifnot("All functions called must be named as symbols" = is.symbol(name))
-  handler <- get0(name, r2f_handlers) %||%
+  get0(name, r2f_handlers) %||%
     stop("Unsupported function: ", name, call. = FALSE)
-  resolve_handler_fun(handler)
 }
 
 
-# Swap in the handler's current namespace binding, so an instrumented or
-# otherwise rebound copy is dispatched instead of the one captured at
-# registration. Only handlers registered as namespace-level named functions
-# carry a `fun_name`; for every other handler this is a property read and a
-# return. See register_r2f_handler() for why the name is recorded.
+# Look up the executable function after reading the registered signature.
+# Coverage can rebind a named function to a wrapper with only ... formals.
 resolve_handler_fun <- function(handler) {
-  if (!inherits(handler, R2FHandler)) {
-    return(handler)
+  if (inherits(handler, R2FHandler) && is_string(handler@fun_name)) {
+    return(get(
+      handler@fun_name,
+      envir = environment(handler),
+      mode = "function"
+    ))
   }
-  name <- handler@fun_name
-  if (!is_string(name)) {
-    return(handler)
-  }
-  current <- get0(name, envir = environment(handler), mode = "function")
-  if (is.null(current) || identical(current, S7_data(handler))) {
-    return(handler)
-  }
-  S7_data(handler) <- current
   handler
 }
 
@@ -111,16 +102,23 @@ match_handler_call <- function(call, callable, handler) {
   if (typeof(fun) == "closure") match.call(fun, call) else call
 }
 
-invoke_handler <- function(handler, ..., request) {
+invoke_handler <- function(
+  callable,
+  ...,
+  handler = get_r2f_handler(callable),
+  use = "value"
+) {
   # A request belongs to this operand. Only handlers that declare it
   # receive it, so forwarding ... cannot pass it on to a child.
   if ("request" %in% names(formals(handler))) {
+    request <- list(op = as.character(callable), use = use)
     return(run_handler(handler, ..., request = request))
   }
   run_handler(handler, ...)
 }
 
 run_handler <- function(handler, ...) {
+  handler <- resolve_handler_fun(handler)
   if (!isTRUE(getOption("quickr.r2f.debug"))) {
     return(handler(...))
   }

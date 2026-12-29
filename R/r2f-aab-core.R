@@ -38,11 +38,12 @@ r2f <- function(
         }
         e <- match_handler_call(e, callable, handler)
         invoke_handler(
-          handler,
+          callable,
           as.list(e)[-1L],
           scope,
           ...,
-          request = list(op = as.character(callable), use = use),
+          handler = handler,
+          use = use,
           hoist = hoist
         )
       }
