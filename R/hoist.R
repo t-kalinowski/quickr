@@ -106,6 +106,9 @@ new_hoist <- function(
     }
 
     h$replay_into <- function(target, code = character()) {
+      if (h$is_empty() && !length(code)) {
+        return(invisible())
+      }
       target$emit(h$render(code), guard = h$has_runtime_guard)
     }
 
@@ -193,20 +196,6 @@ hoist_domain_operand <- function(x, hoist) {
   x
 }
 
-preserve_captured_errors <- function(expr, captured_hoist, hoist) {
-  tryCatch(
-    expr,
-    error = function(error) {
-      # The lazy branch owns the diagnostic, but earlier operand effects
-      # must reach that branch before the error is propagated.
-      if (!captured_hoist$is_empty()) {
-        captured_hoist$replay_into(hoist)
-      }
-      stop(error)
-    }
-  )
-}
-
 # Unlike hoist_unless_name(), this must also copy a bare variable.
 save_operand <- function(value, hoist) {
   saved <- materialize_via_hoist(
@@ -220,55 +209,71 @@ save_operand <- function(value, hoist) {
   saved
 }
 
-# Each lowering returns a value and may carry handler-specific information
-# such as a BLAS transpose flag. Its statements are ready to run, but its
-# expression can still depend on the current contents of a binding.
-lower_ordered <- function(args, scope, hoist, lower, guard_error = NULL) {
-  results <- pending <- vector("list", length(args))
-  names(results) <- names(args)
+# Lower once, keeping each value with its own statements. A consumer may
+# need all argument types before it knows how to use them. For instance,
+# min() can skip empty inputs only after choosing the common result mode.
+capture_operands <- function(args, scope, hoist, lower, guard_error = NULL) {
+  operands <- vector("list", length(args))
+  names(operands) <- names(args)
   for (i in seq_along(args)) {
     h <- hoist$capture()
-    operand <- scope_capture_writes(
-      scope,
-      preserve_captured_errors(lower(args[[i]], h), h, hoist)
+    result <- tryCatch(
+      scope_capture_writes(scope, lower(args[[i]], h)),
+      error = function(error) {
+        # The enclosing lazy branch owns the diagnostic. Retain the work
+        # preceding it, including the prefix of the failing operand.
+        for (j in seq_len(i - 1L)) {
+          operands[[j]]$hoist$replay_into(hoist)
+        }
+        h$replay_into(hoist)
+        stop(error)
+      }
     )
     # A rejected promise must never run the guard that made it ineligible.
     if (!is.null(guard_error) && h$has_runtime_guard) {
       stop(guard_error, call. = FALSE)
     }
 
-    # Preserve an earlier value before replaying the first conflicting
-    # write, even when that write occurs inside a nested call.
+    operand <- result$value
+    operand$hoist <- h
+    operand$writes <- result$writes
+    value <- operand$value
+    if (!is.null(value@value) && !value@value@is_temporary) {
+      if (h$pending_rng) {
+        operand$value <- save_operand(value, h)
+      } else {
+        operand$reads <- h$pending_reads
+      }
+    }
+    operands[[i]] <- operand
+  }
+  operands
+}
+
+# An inline combination uses the values after all statements have run.
+# Preserve an earlier value before replaying the first conflicting write.
+replay_operands <- function(operands, hoist) {
+  for (i in seq_along(operands)) {
+    operand <- operands[[i]]
     if (length(operand$writes)) {
       for (j in seq_len(i - 1L)) {
-        if (bindings_overlap(pending[[j]], operand$writes)) {
-          results[[j]]$value <- save_operand(results[[j]]$value, hoist)
-          pending[[j]] <- list()
+        if (bindings_overlap(operands[[j]]$reads, operand$writes)) {
+          operands[[j]]$value <- save_operand(operands[[j]]$value, hoist)
+          operands[[j]]$reads <- NULL
         }
       }
     }
-
-    if (!h$is_empty()) {
-      h$replay_into(hoist)
-    }
-    results[[i]] <- operand$value
-    value <- results[[i]]$value
-    if (is.null(value@value) || value@value@is_temporary) {
-      next
-    }
-    if (h$pending_rng) {
-      results[[i]]$value <- save_operand(value, hoist)
-    } else {
-      pending[[i]] <- h$pending_reads
-    }
+    operand$hoist$replay_into(hoist)
   }
-  # Only reads still needed by the combined expression can conflict with
-  # later work in its parent. Reads used to compute a temporary are done.
-  hoist$pending_reads <- c(
-    hoist$pending_reads,
-    unlist(pending, recursive = FALSE, use.names = FALSE)
-  )
-  results
+  for (operand in operands) {
+    hoist$pending_reads <- c(hoist$pending_reads, operand$reads)
+  }
+  operands
+}
+
+lower_ordered <- function(args, scope, hoist, lower, guard_error = NULL) {
+  operands <- capture_operands(args, scope, hoist, lower, guard_error)
+  replay_operands(operands, hoist)
 }
 
 lower_operands_in_order <- function(

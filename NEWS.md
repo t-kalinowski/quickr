@@ -1,5 +1,9 @@
 # quickr (development version)
 
+- `sum()`, `prod()`, `min()`, `max()`, `any()` and `all()` now read each
+  argument before later calls can change it. An error in a later argument
+  of `min()` or `max()` no longer skips earlier random draws.
+
 - Arithmetic, comparisons, `c()` and matrix multiplication now preserve
   earlier operands when a later call changes a captured variable. If
   `change()` sets `x` to 5 and returns 1, `x + change()` with `x = 2`
