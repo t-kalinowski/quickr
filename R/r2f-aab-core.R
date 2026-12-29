@@ -7,6 +7,7 @@ r2f <- function(
   ...,
   calls = character(),
   hoist,
+  use = "value",
   position = "value"
 ) {
   # A statement discards a closure result. An operand needs a value, while
@@ -46,6 +47,7 @@ r2f <- function(
           as.list(e)[-1L],
           scope,
           ...,
+          use = use,
           calls = c(calls, as.character(callable)),
           hoist = hoist
         )

@@ -363,6 +363,8 @@ Do not rely on preserving their `dim` attribute through compiled operations.
 `byrow = TRUE`; R can infer an omitted dimension and supports row-wise filling.
 
 `c()` flattens matrix and array arguments in column-major order, as R does.
+Parentheses around a fill preserve its element count. For example,
+`c((integer(3)), 1)` gives `c(0, 0, 0, 1)`.
 `as.vector()` also drops dimensions and preserves the input type by default;
 its `"double"`, `"numeric"`, and `"integer"` modes coerce the result.
 

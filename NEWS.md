@@ -1,5 +1,8 @@
 # quickr (development version)
 
+- `c((integer(n)), 1)` now contributes exactly `n` zeros. Parentheses
+  around a fill also preserve its length in `array()` and `matrix()`.
+
 - In `x[rep.int(i, times)]`, changing `i` while evaluating `times` now
   leaves the repeated index unchanged.
 

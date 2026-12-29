@@ -4,32 +4,6 @@
 
 # --- Helpers ---
 
-# TRUE for calls to the zero-fill constructors: logical(k), integer(k),
-# double(k), numeric(k). These lower to a single scalar literal carrying
-# array dims, so splicing contexts must spread them explicitly.
-# Used by: c(), array(), matrix()
-is_fill_constructor_call <- function(e, scope) {
-  e <- unwrap_parens(e)
-  if (!is.call(e)) {
-    return(FALSE)
-  }
-  callable <- e[[1L]]
-  while (is_call(callable, quote(`(`)) && length(callable) == 2L) {
-    callable <- callable[[2L]]
-  }
-  if (!is.symbol(callable)) {
-    return(FALSE)
-  }
-  name <- as.character(callable)
-  name %in%
-    c("logical", "integer", "double", "numeric") &&
-    (is.null(scope) || !inherits(scope[[name]], LocalClosure))
-}
-
-# (parent_call_name() and materialize_via_hoist(), which the handlers
-# below build on, live with the hoisting infrastructure in
-# hoist.R.)
-
 # Parse array(dim=)'s argument to a dims list: literal vectors, literal
 # `a:b` sequences, and symbols bound to a known literal vector; anything
 # else falls through to r2dims().
@@ -131,7 +105,10 @@ known_dims_product <- function(dims) {
 # --- Handlers ---
 
 r2f_handlers[["c"]] <- function(args, scope = NULL, ..., hoist = NULL) {
-  ff <- lower_operands_in_order(args, scope, ..., hoist = hoist)
+  ff <- lower_operands_in_order(args, scope, ..., hoist = hoist, use = "fill")
+  # A cast can replace the expression. Remember which operands still
+  # represent repeated scalars before promotion.
+  fill_idx <- which(map_lgl(ff, \(x) x@scalar_fill))
   # R's c() flattens matrix/array arguments column-major; drop their dims
   # to a rank-1 view before joining (fill constructors are already
   # rank-1, so they pass through untouched for the spread below).
@@ -147,7 +124,6 @@ r2f_handlers[["c"]] <- function(args, scope = NULL, ..., hoist = NULL) {
   # Known limitations: later closure calls can change symbolic fill lengths,
   # and the implied-do counter is not OpenMP-private. Capturing lengths and
   # supporting these constructors in parallel loops are deferred.
-  fill_idx <- which(map_lgl(args, is_fill_constructor_call, scope = scope))
   if (length(fill_idx)) {
     spread_var <- NULL
     for (j in fill_idx) {
@@ -287,7 +263,15 @@ r2f_handlers[["rep.int"]] <- function(args, scope, ..., hoist = NULL) {
 # reductions, ...) need a real array expression -- `numeric(2) + 1`
 # would otherwise contribute one element where its dims claim two -- so
 # materialize the fill into a hoisted temporary there.
-fill_constructor_value <- function(literal, mode, args, scope, ..., hoist) {
+fill_constructor_value <- function(
+  literal,
+  mode,
+  args,
+  scope,
+  ...,
+  hoist,
+  use
+) {
   dims <- if (length(args)) r2dims(args, scope) else list(0L)
   var <- Variable(mode = mode, dims = dims)
   length_dim <- var@dims[[1L]]
@@ -309,7 +293,7 @@ fill_constructor_value <- function(literal, mode, args, scope, ..., hoist) {
     return(out)
   }
   parent_call <- parent_call_name(list(...)$calls)
-  if (parent_call %in% c("<-", "=", "<<-", "c", "array", "matrix")) {
+  if (use == "fill" || parent_call %in% c("<-", "=", "<<-")) {
     out@scalar_fill <- TRUE
     return(out)
   }
@@ -318,13 +302,14 @@ fill_constructor_value <- function(literal, mode, args, scope, ..., hoist) {
 
 register_r2f_handler(
   "logical",
-  function(args, scope, ..., hoist = NULL) {
+  function(args, scope, ..., hoist = NULL, use = "value") {
     fill_constructor_value(
       ".false.",
       "logical",
       args,
       scope,
       ...,
+      use = use,
       hoist = hoist
     )
   },
@@ -333,13 +318,14 @@ register_r2f_handler(
 
 register_r2f_handler(
   "integer",
-  function(args, scope, ..., hoist = NULL) {
+  function(args, scope, ..., hoist = NULL, use = "value") {
     fill_constructor_value(
       "0_c_int",
       "integer",
       args,
       scope,
       ...,
+      use = use,
       hoist = hoist
     )
   },
@@ -348,13 +334,14 @@ register_r2f_handler(
 
 register_r2f_handler(
   c("double", "numeric"),
-  function(args, scope, ..., hoist = NULL) {
+  function(args, scope, ..., hoist = NULL, use = "value") {
     fill_constructor_value(
       "0.0_c_double",
       "double",
       args,
       scope,
       ...,
+      use = use,
       hoist = hoist
     )
   },
@@ -400,37 +387,52 @@ matrix_call_args <- function(args) {
   list(data = data, nrow = args$nrow, ncol = args$ncol)
 }
 
+constructor_extents <- function(dims, scope) {
+  vapply(
+    dims,
+    function(d) {
+      axis <- dims2f(list(d), scope)
+      if (nzchar(axis)) axis else "1"
+    },
+    character(1L)
+  )
+}
+
+# An empty fill for a nonempty array would introduce missing values.
+check_fill_source <- function(src, dims, constructor, scope, hoist) {
+  len <- src@value@dims[[1L]]
+  if (is_wholenumber(len) && len > 0) {
+    return(invisible(NULL))
+  }
+  len <- dims2f(list(len), scope)
+  if (!nzchar(len) || grepl(":", len, fixed = TRUE)) {
+    stop(constructor, " fill length must be known", call. = FALSE)
+  }
+  axes <- constructor_extents(dims, scope)
+  nonempty <- paste0("(", axes, ") > 0", collapse = " .and. ")
+  emit_quickr_error_if(
+    glue("({len}) == 0 .and. {nonempty}"),
+    paste0(
+      constructor,
+      " with empty data would produce NA values, which are not supported"
+    ),
+    hoist,
+    scope
+  )
+}
+
 r2f_handlers[["matrix"]] <- function(args, scope = NULL, ..., hoist = NULL) {
   margs <- matrix_call_args(args)
 
-  src <- r2f(margs$data, scope, ..., hoist = hoist)
+  src <- r2f(margs$data, scope, ..., hoist = hoist, use = "fill")
   dims <- r2dims(list(margs$nrow, margs$ncol), scope)
   out_val <- Variable(mode = src@value@mode, dims = dims)
 
   rows <- dims[[1L]]
   cols <- dims[[2L]]
 
-  if (is_fill_constructor_call(args$data, scope)) {
-    source_len <- src@value@dims[[1L]]
-    source_may_be_empty <- !is_wholenumber(source_len) || source_len == 0
-    if (source_may_be_empty) {
-      source_len_f <- dims2f(list(source_len), scope)
-      if (!nzchar(source_len_f) || grepl(":", source_len_f, fixed = TRUE)) {
-        stop("matrix() fill length must be known", call. = FALSE)
-      }
-      row_count <- dims2f(list(rows), scope)
-      col_count <- dims2f(list(cols), scope)
-      row_count <- if (nzchar(row_count)) row_count else "1"
-      col_count <- if (nzchar(col_count)) col_count else "1"
-      emit_quickr_error_if(
-        glue(
-          "({source_len_f}) == 0 .and. ({row_count}) > 0 .and. ({col_count}) > 0"
-        ),
-        "matrix() with empty data would produce NA values, which are not supported",
-        hoist,
-        scope
-      )
-    }
+  if (src@scalar_fill) {
+    check_fill_source(src, dims, "matrix()", scope, hoist)
   }
 
   # A scalar or zero-fill constructor can fill the destination directly.
@@ -462,7 +464,7 @@ r2f_handlers[["array"]] <- function(args, scope = NULL, ..., hoist = NULL) {
     stop("array(dimnames=) not supported")
   }
 
-  out <- r2f(args$data, scope, ..., hoist = hoist)
+  out <- r2f(args$data, scope, ..., hoist = hoist, use = "fill")
   data_scalar <- passes_as_scalar(out@value)
   target_dims <- parse_array_dims(args$dim, scope)
   if (!length(target_dims)) {
@@ -477,54 +479,9 @@ r2f_handlers[["array"]] <- function(args, scope = NULL, ..., hoist = NULL) {
       stop("array(dim=) must be known", call. = FALSE)
     }
 
-    is_fill_constructor <- is_fill_constructor_call(args$data, scope)
-    axis_terms <- vapply(
-      target_dims,
-      function(d) {
-        axis <- dims2f(list(d), scope)
-        if (!nzchar(axis)) "1" else axis
-      },
-      character(1L)
-    )
-    # R array extents are integers, but their product may be a long-vector
-    # length. Promote each axis before multiplying so the product cannot
-    # overflow c_int.
-    axis_terms_ptrdiff <- paste0(
-      "int(",
-      axis_terms,
-      ", kind=c_ptrdiff_t)"
-    )
-    n_expr_ptrdiff <- if (length(axis_terms_ptrdiff) == 1L) {
-      axis_terms_ptrdiff[[1L]]
-    } else {
-      paste0("(", paste0(axis_terms_ptrdiff, collapse = " * "), ")")
-    }
-    if (is_fill_constructor) {
-      source_len <- out@value@dims[[1L]]
-      source_may_be_empty <- !is_wholenumber(source_len) || source_len == 0
-      if (source_may_be_empty) {
-        # Base R pads an empty source with NA; quickr does not support NA values.
-        source_len_f <- dims2f(list(source_len), scope)
-        if (!nzchar(source_len_f) || grepl(":", source_len_f, fixed = TRUE)) {
-          stop("array() fill length must be known", call. = FALSE)
-        }
-        target_nonempty <- paste0(
-          "(",
-          axis_terms,
-          ") > 0",
-          collapse = " .and. "
-        )
-        emit_quickr_error_if(
-          glue("({source_len_f}) == 0 .and. {target_nonempty}"),
-          "array() with empty data would produce NA values, which are not supported",
-          hoist,
-          scope
-        )
-      }
-    }
-
     scalar_target <- !nzchar(dims_f) && length(target_dims) == 1L
     if (out@scalar_fill) {
+      check_fill_source(out, target_dims, "array()", scope, hoist)
       # Keep array assignment's resizing semantics for captured storage.
       if (parent_call_name(list(...)$calls) == "<<-") {
         return(materialize_via_hoist(out, out@value@mode, target_dims, hoist))
@@ -553,46 +510,45 @@ r2f_handlers[["array"]] <- function(args, scope = NULL, ..., hoist = NULL) {
       }
       shape <- glue("int([{dims_f}])")
 
-      source <- if (is_fill_constructor) {
-        # Parenthesized fills can arrive already materialized, without scalar_fill.
-        i <- scope_unique_var(
-          scope,
-          "integer",
-          integer_kind = "c_ptrdiff_t"
+      n_target <- known_dims_product(target_dims)
+      n_source <- known_dims_product(out@value@dims)
+      if (!is.na(n_target) && !is.na(n_source) && n_target > n_source) {
+        stop(
+          "array() reshape does not support recycling: prod(dim)=",
+          n_target,
+          " > length(data)=",
+          n_source,
+          call. = FALSE
         )
-        glue("[({out}, {i}=1_c_ptrdiff_t, {n_expr_ptrdiff})]")
+      }
+      axis_terms <- constructor_extents(target_dims, scope)
+      # R array extents are integers, but their product may be a long-vector
+      # length. Promote each axis before multiplying so the product cannot
+      # overflow c_int.
+      axis_terms_ptrdiff <- paste0(
+        "int(",
+        axis_terms,
+        ", kind=c_ptrdiff_t)"
+      )
+      n_expr_ptrdiff <- if (length(axis_terms_ptrdiff) == 1L) {
+        axis_terms_ptrdiff[[1L]]
       } else {
-        n_target <- known_dims_product(target_dims)
-        n_source <- known_dims_product(out@value@dims)
-        if (!is.na(n_target) && !is.na(n_source) && n_target > n_source) {
-          stop(
-            "array() reshape does not support recycling: prod(dim)=",
-            n_target,
-            " > length(data)=",
-            n_source,
-            call. = FALSE
-          )
-        }
-        if (!is.null(hoist)) {
-          emit_quickr_error_if(
-            condition = glue(
-              "{n_expr_ptrdiff} > size({out}, kind=c_ptrdiff_t)"
-            ),
-            message = paste0(
-              "array() reshape does not support recycling ",
-              "(data shorter than prod(dim))"
-            ),
-            hoist = hoist,
-            scope = scope
-          )
-        }
-
-        # RESHAPE() requires `SOURCE` to be an array expression; array constructors
-        # flatten array-valued expressions (which matches R's array() semantics).
-        glue("[{out}]")
+        paste0("(", paste0(axis_terms_ptrdiff, collapse = " * "), ")")
+      }
+      if (!is.null(hoist)) {
+        emit_quickr_error_if(
+          condition = glue("{n_expr_ptrdiff} > size({out}, kind=c_ptrdiff_t)"),
+          message = paste0(
+            "array() reshape does not support recycling ",
+            "(data shorter than prod(dim))"
+          ),
+          hoist = hoist,
+          scope = scope
+        )
       }
 
-      out <- Fortran(glue("reshape({source}, {shape})"), out@value)
+      # The array constructor flattens the source in column-major order.
+      out <- Fortran(glue("reshape([{out}], {shape})"), out@value)
     }
   }
 
