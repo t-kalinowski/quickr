@@ -871,6 +871,189 @@
         return _ans;
       }
 
+# a loop exit keeps the assignments that reached it
+
+    Code
+      fn
+    Output
+      function(x, skip) {
+          declare(type(x = double(3)), type(skip = logical(1)))
+          once <- function() {
+            repeat {
+              x <- sum(x)
+              break
+            }
+            x
+          }
+          last <- function() {
+            for (i in 1L:2L) {
+              x <- i
+              if (skip) {
+                next
+              }
+              x <- i + 1L
+            }
+            x
+          }
+          early <- function() {
+            for (i in 1L:2L) {
+              if (skip) {
+                next
+              }
+              x <- c(4, 5, 6)
+            }
+            x
+          }
+          a <- once()
+          b <- last()
+          z <- early()
+          list(a, b, z)
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, skip, a, b, z) bind(c)
+        use iso_c_binding, only: c_double, c_int
+        implicit none
+      
+        ! manifest start
+        ! args
+        real(c_double), intent(in) :: x(3)
+        integer(c_int), intent(in) :: skip ! logical
+        real(c_double), intent(out) :: a
+        integer(c_int), intent(out) :: b
+        real(c_double), intent(out) :: z(3)
+        ! manifest end
+      
+      
+      
+      
+      
+        call once(a)
+      
+        call last(b)
+      
+        call early(z)
+      
+        contains
+          subroutine once(res)
+            use iso_c_binding, only: c_double
+            implicit none
+      
+            real(c_double), intent(out) :: res
+            real(c_double) :: x__local_
+      
+            do
+              x__local_ = sum(x)
+              exit
+            end do
+            res = x__local_
+          end subroutine
+          subroutine last(res)
+            use iso_c_binding, only: c_int
+            implicit none
+      
+            integer(c_int), intent(out) :: res
+            integer(c_int) :: i
+            integer(c_int) :: ctmp1_
+            integer(c_int) :: x__local_
+      
+            do ctmp1_ = 1_c_int, 2_c_int, sign(1, 2_c_int-1_c_int)
+              i = ctmp1_
+              x__local_ = i
+              if ((skip/=0)) then
+                cycle
+              end if
+              x__local_ = (i + 1_c_int)
+            end do
+            res = x__local_
+          end subroutine
+          subroutine early(res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            real(c_double), intent(out) :: res(:)
+            real(c_double) :: x__local_(3)
+            integer(c_int) :: i
+            integer(c_int) :: ctmp1_
+      
+            x__local_ = x
+            do ctmp1_ = 1_c_int, 2_c_int, sign(1, 2_c_int-1_c_int)
+              i = ctmp1_
+              if ((skip/=0)) then
+                cycle
+              end if
+              x__local_ = [ 4.0_c_double, 5.0_c_double, 6.0_c_double ]
+            end do
+            res = x__local_
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const double* const x__,
+        const int* const skip__,
+        double* const a__,
+        int* const b__,
+        double* const z__);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        // skip
+        _args = CDR(_args);
+        SEXP skip = CAR(_args);
+        if (TYPEOF(skip) != LGLSXP) {
+          Rf_error("typeof(skip) must be 'logical', not '%s'", Rf_type2char(TYPEOF(skip)));
+        }
+        const int* const skip__ = LOGICAL(skip);
+        const R_xlen_t skip__len_ = Rf_xlength(skip);
+        
+        if (x__len_ != 3)
+          Rf_error("length(x) must be 3, not %0.f",
+                    (double)x__len_);
+        if (skip__len_ != 1)
+          Rf_error("length(skip) must be 1, not %0.f",
+                    (double)skip__len_);
+        const R_xlen_t a__len_ = (1);
+        SEXP a = PROTECT(Rf_allocVector(REALSXP, a__len_));
+        double* a__ = REAL(a);
+        const R_xlen_t b__len_ = (1);
+        SEXP b = PROTECT(Rf_allocVector(INTSXP, b__len_));
+        int* b__ = INTEGER(b);
+        const R_xlen_t z__len_ = 3;
+        SEXP z = PROTECT(Rf_allocVector(REALSXP, z__len_));
+        double* z__ = REAL(z);
+        
+        fn(
+          x__,
+          skip__,
+          a__,
+          b__,
+          z__);
+        
+        SEXP _ans = PROTECT(Rf_allocVector(VECSXP, 3));
+        SET_VECTOR_ELT(_ans, 0, a);
+        SET_VECTOR_ELT(_ans, 1, b);
+        SET_VECTOR_ELT(_ans, 2, z);
+        UNPROTECT(4);
+        return _ans;
+      }
+
 # a capture follows host updates until the first local assignment
 
     Code
