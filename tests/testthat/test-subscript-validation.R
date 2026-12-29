@@ -40,6 +40,22 @@ test_that("negative and zero subscripts are rejected at compile time", {
   expect_error(quick(fnm), "negative subscripts|subscripts must be positive")
 })
 
+test_that("replacement requires a named target and scalar or vector indices", {
+  nested <- function(x) {
+    declare(type(x = double(3)))
+    x[1:2][1] <- 0
+    x
+  }
+  expect_error(quick(nested), "assignment targets must be symbols")
+
+  matrix_index <- function(x, i) {
+    declare(type(x = double(n)), type(i = integer(m, k)))
+    x[i] <- 0
+    x
+  }
+  expect_error(quick(matrix_index), "logical or integer of rank 0 or 1")
+})
+
 test_that("double negation remains a positive subscript", {
   fn <- function(x) {
     declare(type(x = double(4)))
