@@ -2,6 +2,25 @@
 
 skip_on_cran()
 
+test_that("parentheses preserve the logical value of an integer-backed input", {
+  fn <- function(x) {
+    declare(type(x = logical(1)))
+    !(x)
+  }
+  expect_quick_identical(fn, TRUE, FALSE)
+  expect_translation_snapshots(fn)
+})
+
+test_that("grouping a direct matrix write avoids a copy back to itself", {
+  fn <- function(x) {
+    declare(type(x = double(2, 2)))
+    out <- (crossprod(x))
+    out
+  }
+  expect_quick_identical(fn, matrix(c(2, 3, 4, 5), 2))
+  expect_translation_snapshots(fn)
+})
+
 test_that("parentheses preserve arithmetic precedence for scalars", {
   fn <- function(a, b, c, d) {
     declare(
