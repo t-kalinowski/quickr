@@ -806,3 +806,137 @@
         return out_;
       }
 
+---
+
+    Code
+      fn
+    Output
+      function(n, x) {
+          declare(type(n = integer(1)), type(x = double(n)))
+          n <- n + 1L
+          step <- function() {
+            y <- x
+            c(y, y)
+          }
+          sum(step())
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(n, x, out_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_double, c_int, c_null_char, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
+        ! args
+        integer(c_int), intent(in out) :: n
+        real(c_double), intent(in) :: x(n)
+        real(c_double), intent(out) :: out_
+        ! manifest end
+      
+      
+        n = (n + 1_c_int)
+      
+        block
+          real(c_double), allocatable :: btmp1_(:)
+      
+          allocate(btmp1_((size(x, 1, kind=c_ptrdiff_t) + size(x, 1, kind=c_ptrdiff_t))))
+          call step(btmp1_)
+          if (quickr_err_msg(1) /= c_null_char) return
+          out_ = sum(btmp1_)
+        end block
+      
+        contains
+          subroutine step(res)
+            use iso_c_binding, only: c_double, c_ptrdiff_t
+            implicit none
+      
+            real(c_double), intent(out) :: res(:)
+            real(c_double) :: y(size(x, 1, kind=c_ptrdiff_t))
+      
+            y = x
+            if (size([ y, y ], 1, kind=c_ptrdiff_t) /= size(res, 1, kind=c_ptrdiff_t)) then
+              call quickr_set_error_msg("closure result shape does not match output shape")
+              return
+            end if
+            res = [ y, y ]
+          end subroutine
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        int* const n__,
+        const double* const x__,
+        double* const out___,
+        char* quickr_err_msg);
+      
+      SEXP fn_(SEXP _args) {
+        // n
+        _args = CDR(_args);
+        SEXP n = CAR(_args);
+        if (TYPEOF(n) != INTSXP) {
+          Rf_error("typeof(n) must be 'integer', not '%s'", Rf_type2char(TYPEOF(n)));
+        }
+        n = Rf_duplicate(n);
+        SETCAR(_args, n);
+        int* const n__ = INTEGER(n);
+        const R_xlen_t n__len_ = Rf_xlength(n);
+        
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        if (n__len_ != 1)
+          Rf_error("length(n) must be 1, not %0.f",
+                    (double)n__len_);
+        const int _as_int_n = Rf_asInteger(n);
+        if (_as_int_n != x__len_)
+          Rf_error("length(x) must equal n,"
+                   " but are %0.f and %0.f",
+                    (double)x__len_, (double)_as_int_n);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
+        fn(
+          n__,
+          x__,
+          out___,
+          quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
