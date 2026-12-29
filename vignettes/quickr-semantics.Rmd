@@ -649,6 +649,11 @@ This also applies to arguments of `sum()`, `prod()`, `min()`, `max()`,
 In `min(x[mask], change())`, the first argument uses both `x` and `mask`
 as they were before the call to `change()`.
 
+The first argument of `crossprod()`, `tcrossprod()`, `outer()`, `%o%`,
+`solve()`, `forwardsolve()` and `backsolve()` keeps its value across calls
+in the second argument. In `qr.solve(a, b, tol)`, R evaluates `a` and
+`tol` for the factorization before reading `b`. quickr follows that order.
+
 ### `ifelse()` {#ifelse}
 
 Selected values are captured before later operands can change the selector or

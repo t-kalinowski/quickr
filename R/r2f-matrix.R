@@ -510,8 +510,12 @@ register_r2f_handler(
     if (!identical(fun, "*")) {
       stop("outer() only supports FUN = \"*\"")
     }
-    x <- lower_r2f_operand_in_order(x_arg, scope, ..., hoist = hoist)
-    y <- lower_r2f_operand_in_order(y_arg, scope, ..., hoist = hoist)
+    .[x, y] <- lower_operands_in_order(
+      list(x_arg, y_arg),
+      scope,
+      ...,
+      hoist = hoist
+    )
     outer_mul(
       x,
       y,
@@ -529,8 +533,7 @@ register_r2f_handler(
   "%o%",
   function(args, scope, ..., hoist = NULL, dest = NULL) {
     stopifnot(length(args) == 2L)
-    x <- lower_r2f_operand_in_order(args[[1L]], scope, ..., hoist = hoist)
-    y <- lower_r2f_operand_in_order(args[[2L]], scope, ..., hoist = hoist)
+    .[x, y] <- lower_operands_in_order(args, scope, ..., hoist = hoist)
     outer_mul(
       x,
       y,
@@ -562,8 +565,8 @@ register_r2f_handler(
       b_arg <- NULL
     }
 
-    A <- lower_r2f_operand_in_order(a_arg, scope, ..., hoist = hoist)
     if (is.null(b_arg)) {
+      A <- lower_r2f_operand_in_order(a_arg, scope, ..., hoist = hoist)
       return(lapack_inverse(
         A,
         scope = scope,
@@ -573,7 +576,12 @@ register_r2f_handler(
       ))
     }
 
-    B <- lower_r2f_operand_in_order(b_arg, scope, ..., hoist = hoist)
+    .[A, B] <- lower_operands_in_order(
+      list(a_arg, b_arg),
+      scope,
+      ...,
+      hoist = hoist
+    )
     lapack_solve(
       A = A,
       B = B,
@@ -599,21 +607,20 @@ register_r2f_handler(
       stop("qr.solve() expects `b`", call. = FALSE)
     }
 
-    A <- lower_r2f_operand_in_order(a_arg, scope, ..., hoist = hoist)
-    B <- lower_r2f_operand_in_order(b_arg, scope, ..., hoist = hoist)
-
     tol_arg <- args$tol %||% if (length(args) >= 3L) args[[3L]] else NULL
-    tol <- if (is.null(tol_arg) || is_missing(tol_arg)) {
-      r2f(1e-7, scope, ..., hoist = hoist)
-    } else {
-      tol <- blas_double_operand(
-        lower_r2f_operand_in_order(tol_arg, scope, ..., hoist = hoist),
-        "qr.solve"
-      )
-      if (!passes_as_scalar(tol@value)) {
-        stop("qr.solve() expects a scalar `tol`", call. = FALSE)
-      }
-      tol
+    if (is.null(tol_arg) || is_missing(tol_arg)) {
+      tol_arg <- 1e-7
+    }
+    # R factors `a` with this tolerance before forcing the right-hand side.
+    .[A, tol, B] <- lower_operands_in_order(
+      list(a_arg, tol_arg, b_arg),
+      scope,
+      ...,
+      hoist = hoist
+    )
+    tol <- blas_double_operand(tol, "qr.solve")
+    if (!passes_as_scalar(tol@value)) {
+      stop("qr.solve() expects a scalar `tol`", call. = FALSE)
     }
     lapack_solve(
       A = A,
@@ -834,8 +841,12 @@ register_r2f_handler(
 
     l_arg <- args$l %||% args[[1L]]
     x_arg <- args$x %||% args[[2L]]
-    A <- lower_r2f_operand_in_order(l_arg, scope, ..., hoist = hoist)
-    B <- lower_r2f_operand_in_order(x_arg, scope, ..., hoist = hoist)
+    .[A, B] <- lower_operands_in_order(
+      list(l_arg, x_arg),
+      scope,
+      ...,
+      hoist = hoist
+    )
 
     triangular_solve(
       A = A,
@@ -866,8 +877,12 @@ register_r2f_handler(
 
     r_arg <- args$r %||% args[[1L]]
     x_arg <- args$x %||% args[[2L]]
-    A <- lower_r2f_operand_in_order(r_arg, scope, ..., hoist = hoist)
-    B <- lower_r2f_operand_in_order(x_arg, scope, ..., hoist = hoist)
+    .[A, B] <- lower_operands_in_order(
+      list(r_arg, x_arg),
+      scope,
+      ...,
+      hoist = hoist
+    )
 
     triangular_solve(
       A = A,
@@ -901,8 +916,9 @@ crossprod_like <- function(
   opA <- trans
   opB <- if (identical(trans, "T")) "N" else "T"
 
-  x <- lower_r2f_operand_in_order(x_arg, scope, ..., hoist = hoist)
-  x <- blas_double_operand(x, context)
+  args <- if (is.null(y_arg)) list(x_arg) else list(x_arg, y_arg)
+  values <- lower_operands_in_order(args, scope, ..., hoist = hoist)
+  x <- blas_double_operand(values[[1L]], context)
 
   if (is.null(y_arg)) {
     return(syrk(
@@ -915,10 +931,7 @@ crossprod_like <- function(
     ))
   }
 
-  y <- blas_double_operand(
-    lower_r2f_operand_in_order(y_arg, scope, ..., hoist = hoist),
-    context
-  )
+  y <- blas_double_operand(values[[2L]], context)
 
   x <- hoist_unless_name(x, hoist)
   y <- hoist_unless_name(y, hoist)
