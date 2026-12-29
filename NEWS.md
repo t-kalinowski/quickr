@@ -1,5 +1,7 @@
 # quickr (development version)
 
+- `any(rev(x))` and `all(rev(x))` now compile when `x` is a logical vector.
+
 - `all(x | y, z)` now gives the same result as `all((x | y), z)`. In
   particular, `all(TRUE | FALSE, FALSE)` returns `FALSE`.
 

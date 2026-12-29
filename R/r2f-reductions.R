@@ -268,6 +268,7 @@ register_r2f_handler(
       if (!identical(x@value@mode, "logical")) {
         stop("any()/all() only implemented for logical", call. = FALSE)
       }
+      x <- booleanize_logical_as_int(x)
 
       # Scalar logical: any(x) == x, all(x) == x
       if (x@value@is_scalar) {

@@ -318,3 +318,18 @@ test_that("1x1 subsetting keeps dims and C bridge builds", {
   fsub <- r2f(fn)
   expect_no_error(make_c_bridge(fsub))
 })
+
+test_that("any and all consume reversed logical storage", {
+  fn <- function(x) {
+    declare(type(x = logical(n)))
+    c(any(rev(x)), all(rev(x)))
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(
+    fn,
+    c(TRUE, FALSE),
+    c(TRUE, TRUE),
+    c(FALSE, FALSE),
+    logical()
+  )
+})
