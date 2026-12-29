@@ -115,3 +115,18 @@ test_that("a loop can edit its own copy of a captured array", {
   expect_translation_snapshots(fn)
   expect_quick_identical(fn, c(10, 20, 40))
 })
+
+test_that("initializing a capture keeps the parallel directive on its loop", {
+  fn <- function(x, total) {
+    declare(type(x = double(n)), type(total = double(1)))
+    add <- function() {
+      declare(parallel())
+      for (i in seq_along(x)) {
+        total <- total + x[i]
+      }
+      total
+    }
+    add()
+  }
+  expect_error(quick(fn), "shared scalar accumulator `total`", fixed = TRUE)
+})
