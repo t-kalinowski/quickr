@@ -781,7 +781,7 @@
         block
           real(c_double), allocatable :: btmp1_(:)
       
-          allocate(btmp1_(x__len_))
+          allocate(btmp1_(size(x, 1, kind=c_ptrdiff_t)))
           do tmp1_ = 1_c_int, size(x)
             call closure1_(x(tmp1_), btmp1_(tmp1_))
       
@@ -866,7 +866,7 @@
         block
           real(c_double), allocatable :: btmp1_(:)
       
-          allocate(btmp1_(x__len_))
+          allocate(btmp1_(size(x, 1, kind=c_ptrdiff_t)))
           do tmp1_ = 1_c_int, x__len_
             call closure1_(tmp1_, btmp1_(tmp1_))
       
