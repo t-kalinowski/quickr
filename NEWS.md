@@ -3,8 +3,9 @@
 - Repeated local edits to a captured array now keep earlier edits.
   Until the first local assignment runs, a closure sees changes to the
   enclosing variable, including a resize by another closure.
-  A first overwrite such as `for (i in seq_len(1L)) x <- 1` can still
-  create a scalar local when the enclosing `x` is an array.
+  A first overwrite such as `for (i in seq_len(1L)) x <- 1` or
+  `repeat { x <- 1; break }` can still create a scalar local when the
+  enclosing `x` is an array.
 
 - After a change to `n`, `x <- (step())` and `sum(step())` now use the
   stored length of `x` when `step <- function() x + 1` and `x` was

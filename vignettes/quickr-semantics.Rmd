@@ -687,7 +687,9 @@ at 9, even if a pair of braces groups the update and the loop.
 If a loop always overwrites the whole variable before it is read,
 the first assignment can give the local a different shape. For example,
 `for (i in seq_len(1L)) x <- 1` followed by `x` returns a scalar even
-when the enclosing `x` is an array.
+when the enclosing `x` is an array. So does `repeat { x <- 1; break }`
+followed by `x`. A `break` or `next` before the assignment can leave
+the incoming value visible.
 
 Until an assignment to the local runs, reads see the enclosing value.
 For example, after `if (flag) x <- 9` and then `x <<- 8`, reading `x`

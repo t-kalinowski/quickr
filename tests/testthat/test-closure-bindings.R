@@ -205,6 +205,45 @@ test_that("a skipped write leaves the captured value available", {
   expect_quick_identical(fn, list(10, integer()), list(10, 1L))
 })
 
+test_that("a loop exit keeps the assignments that reached it", {
+  fn <- function(x, skip) {
+    declare(type(x = double(3)), type(skip = logical(1)))
+    once <- function() {
+      repeat {
+        x <- sum(x)
+        break
+      }
+      x
+    }
+    last <- function() {
+      for (i in 1L:2L) {
+        x <- i
+        if (skip) {
+          next
+        }
+        x <- i + 1L
+      }
+      x
+    }
+    early <- function() {
+      for (i in 1L:2L) {
+        if (skip) {
+          next
+        }
+        x <- c(4, 5, 6)
+      }
+      x
+    }
+    a <- once()
+    b <- last()
+    z <- early()
+    list(a, b, z)
+  }
+  expect_translation_snapshots(fn)
+  x <- c(1, 2, 3)
+  expect_quick_identical(fn, list(x, TRUE), list(x, FALSE))
+})
+
 test_that("initializing a capture keeps the parallel directive on its loop", {
   fn <- function(x, total) {
     declare(type(x = double(n)), type(total = double(1)))
