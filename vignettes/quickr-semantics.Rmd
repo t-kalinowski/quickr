@@ -606,6 +606,12 @@ runtime rebinding of function names, and mutation-sensitive argument/default
 evaluation are not fully implemented. Prefer distinct local names, simple
 captures, and arguments that do not depend on state changed by the callee.
 
+A local closure can be used in different result positions. For example,
+`positive <- function(x) x > 0` can supply both a local logical value and
+a logical vector returned by `sapply(x, positive)`. quickr generates separate
+Fortran procedures when the calls need different storage, and reuses the
+procedure for calls with the same definition.
+
 Captured arrays and ordinary array arguments retain their stored dimensions
 when a closure shadows a dimension binding. A supplied optional array argument
 cannot have inherited dimensions shadowed by a closure formal or local;

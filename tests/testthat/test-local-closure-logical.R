@@ -37,3 +37,40 @@ test_that("inferring a logical callback emits each nested procedure once", {
   expect_quick_identical(fn, c(-1, 0, 1))
   expect_translation_snapshots(fn)
 })
+
+test_that("calls share a predicate across local and returned logical values", {
+  fn <- function(x, y) {
+    declare(type(x = double(1)), type(y = double(NA)))
+    positive <- function(value) value > 0
+    closure1. <- positive(x)
+    opposite <- !closure1.
+    flags <- sapply(y, positive)
+    next_flag <- positive(x + 1)
+    list(opposite = opposite, flags = flags, next_flag = next_flag)
+  }
+
+  expect_quick_identical(fn, list(-0.5, c(-1, 0, 1)), list(2, c(2, -2)))
+  expect_translation_snapshots(fn)
+})
+
+test_that("a predicate used as an expression retains its logical result", {
+  fn <- function(x) {
+    declare(type(x = double(1)))
+    positive <- function(value) value > 0
+    out <- positive(x)
+    other <- !positive(x + 1)
+    list(out = out, other = other)
+  }
+
+  expect_quick_identical(fn, -2, -0.5, 1)
+})
+
+test_that("anonymous procedures do not hide a user binding", {
+  fn <- function(x) {
+    declare(type(x = double(1)))
+    closure1. <- x + 1
+    (function(value) value > 0)(closure1.)
+  }
+
+  expect_quick_identical(fn, -2, -0.5)
+})

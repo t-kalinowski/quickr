@@ -4,7 +4,7 @@ new_fortran_subroutine <- function(
   parent = environment(closure)
 ) {
   check_fortran_subroutine_name_valid(name)
-  check_all_var_names_valid(closure)
+  source_names <- check_all_var_names_valid(closure)
 
   # translate body, and populate scope with variables
   body <- body(closure)
@@ -22,7 +22,8 @@ new_fortran_subroutine <- function(
   scope <- new_scope(
     closure,
     parent,
-    return_names = unique(unname(closure_return_var_names(closure)))
+    return_names = unique(unname(closure_return_var_names(closure))),
+    source_names = c(name, source_names)
   )
 
   # inject symbols for var sizes in declare calls, so like:
@@ -68,7 +69,9 @@ new_fortran_subroutine <- function(
 
   internal_procs <- scope_state(scope)$internal_procs
   contains_entries <- c(
-    lapply(internal_procs, `[[`, "code") |>
+    lapply(internal_procs, function(variants) {
+      Map(emit_internal_subroutine, names(variants), variants)
+    }) |>
       unlist(use.names = FALSE),
     if (uses_errors) quickr_error_helper_fortran(openmp = uses_openmp)
   )

@@ -581,6 +581,7 @@ check_all_var_names_valid <- function(fun) {
       glue_collapse(glue::backtick(clash_map), ", ", last = " and ")
     )
   }
+  invisible(fortran_nms)
 }
 
 
