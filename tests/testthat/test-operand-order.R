@@ -110,3 +110,59 @@ test_that("logical reductions read their arguments before later writes", {
   expect_quick_identical(fn, TRUE, FALSE)
   expect_translation_snapshots(fn)
 })
+
+test_that("matrix calls read their first input before a later write", {
+  fn <- function(x) {
+    declare(type(x = double(2, 2)))
+    change <- function() {
+      x[1L, 1L] <<- x[1L, 1L] + 1
+      x
+    }
+    cbind(crossprod(x, change()), tcrossprod(x, change()))
+  }
+  expect_quick_identical(fn, diag(c(2, 4)))
+  expect_translation_snapshots(fn)
+})
+
+test_that("solves preserve the coefficient matrix while computing the right hand side", {
+  fn <- function(x) {
+    declare(type(x = double(2, 2)))
+    change <- function() {
+      x[1L, 1L] <<- x[1L, 1L] + 1
+      x
+    }
+    cbind(
+      solve(x, change()),
+      qr.solve(x, change()),
+      forwardsolve(x, change()),
+      backsolve(x, change())
+    )
+  }
+  expect_quick_equal(fn, diag(c(2, 4)))
+})
+
+test_that("outer products preserve an input across a call", {
+  fn <- function(x) {
+    declare(type(x = double(2)))
+    change <- function() {
+      x[1L] <<- x[1L] + 1
+      x
+    }
+    cbind(outer(x, change()), x %o% change())
+  }
+  expect_quick_identical(fn, c(2, 4))
+  expect_translation_snapshots(fn)
+})
+
+test_that("qr.solve forces the tolerance between the matrix and right hand side", {
+  fn <- function(x) {
+    declare(type(x = double(2, 2)))
+    change <- function() {
+      x[1L, 1L] <<- 8
+      1e-7
+    }
+    qr.solve(x, x, tol = change())
+  }
+  expect_quick_equal(fn, diag(c(2, 4)))
+  expect_translation_snapshots(fn)
+})

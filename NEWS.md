@@ -1,5 +1,9 @@
 # quickr (development version)
 
+- Matrix products and solves now read their inputs in R's order when a
+  call changes a captured variable. For example, `crossprod(x, change())`
+  now uses the same value of `x` as `t(x) %*% change()`.
+
 - `sum()`, `prod()`, `min()`, `max()`, `any()` and `all()` now read each
   argument before later calls can change it. An error in a later argument
   of `min()` or `max()` no longer skips earlier random draws.
