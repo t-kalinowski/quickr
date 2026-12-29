@@ -337,7 +337,10 @@ test_that("closure expression results use stored input dimensions", {
   consumed <- function(n, x) {
     declare(type(n = integer(1)), type(x = double(n)))
     n <- n + 1L
-    step <- function() x + 1
+    step <- function() {
+      y <- x
+      c(y, y)
+    }
     sum(step())
   }
   arg <- function(n, x, y) {
@@ -356,6 +359,7 @@ test_that("closure expression results use stored input dimensions", {
   x <- list(3L, c(1, 4, 9))
   expect_translation_snapshots(fn)
   expect_translation_snapshots(arg)
+  expect_translation_snapshots(consumed)
   expect_quick_identical(fn, x)
   expect_quick_identical(consumed, x)
   expect_quick_identical(arg, list(3L, c(1, 4, 9), rep(0, 4)))
