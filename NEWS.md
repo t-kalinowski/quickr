@@ -5,7 +5,8 @@
   enclosing variable, including a resize by another closure.
   In `x <- change(x)`, the call finishes before `x` becomes local.
   Constructors such as `double(length(x))` use the length of that local
-  even if the enclosing array later changes size.
+  even if the enclosing array later changes size. A later assignment
+  can supply the array's dimensions if an earlier one was skipped.
   For an enclosing array declared with an `NA` axis, a whole assignment
   can resize the local copy independently.
   A first overwrite such as `for (i in seq_len(1L)) x <- 1` or

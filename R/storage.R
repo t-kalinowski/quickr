@@ -185,11 +185,11 @@ allocate_to_shape <- function(target, shape, hoist, scope) {
   ))
 }
 
-# A named result cannot use a conditional capture's size on entry.
-# The first writer can run more than once, with a new shape each time.
-prepare_local_output <- function(target, scope, hoist) {
-  if (!target@modified && needs_local_extent(target@dims)) {
-    allocate_to_shape(target, target@dims, hoist, scope)
+# The first writer to run can be any branch or loop iteration. Each
+# in-place writer supplies its own result shape before using the storage.
+prepare_local_output <- function(target, scope, hoist, shape = target@dims) {
+  if (needs_local_extent(target@dims)) {
+    allocate_to_shape(target, shape, hoist, scope)
   }
 }
 

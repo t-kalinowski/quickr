@@ -443,9 +443,12 @@ is_deferred_local <- function(var) {
   if (!is.null(var@capture_storage)) {
     return(var@capture_storage@deferred)
   }
+  # An extent that is only available at the statement also needs a
+  # deferred declaration. A previous writer may never have run.
   !var@is_external &&
     (has_self_size_dims(var) ||
-      any(vapply(var@dims, is_scalar_na, logical(1))))
+      any(vapply(var@dims, is_scalar_na, logical(1))) ||
+      needs_local_extent(var@dims))
 }
 
 # TODO: allow syntax like:

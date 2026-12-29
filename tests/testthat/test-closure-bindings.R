@@ -624,6 +624,49 @@ test_that("constructors use the current length of a conditional capture", {
   expect_quick_identical(fn, TRUE, FALSE)
 })
 
+test_that("a fill can allocate after an earlier assignment was skipped", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)), type(x = double(NA)))
+    x <- c(1, 2, 3)
+    edit <- function() {
+      if (flag) {
+        x[1L] <- 1
+      }
+      if (flag) {
+        y <- double(length(x))
+      }
+      y <- double(length(x))
+      sum(y)
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, FALSE, TRUE)
+})
+
+test_that("each writer can initialize a local whose first assignment was skipped", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)), type(x = double(NA)))
+    x <- c(1, 2, 3)
+    pair <- function() c(10, 20)
+    edit <- function() {
+      if (flag) {
+        x[1L] <- 4
+        a <- b <- mapped <- double(length(x))
+        diagonal <- diag(length(x))
+      }
+      a <- c(5, 6)
+      b <- pair()
+      mapped <- sapply(seq_len(4L), function(i) as.double(i))
+      diagonal <- diag(2L)
+      c(sum(a), sum(b), sum(mapped), sum(diagonal), sum(x))
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, FALSE, TRUE)
+})
+
 test_that("a named call result keeps its size after a capture changes", {
   fn <- function(flag) {
     declare(type(flag = logical(1)), type(x = double(NA)))

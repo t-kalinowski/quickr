@@ -94,7 +94,7 @@ assignment_output <- function(
   binding <- list(scope = scope, name = target@r_name)
   accesses <- c(proc$host_reads, proc$host_writes, arguments)
   if (is.null(target@capture_storage) && !has_binding(accesses, binding)) {
-    prepare_local_output(target, scope, hoist)
+    prepare_local_output(target, scope, hoist, result_dims)
     return(list(name = target@name, post = ""))
   }
   # An existing array supplies a fixed output shape. A resizable copy

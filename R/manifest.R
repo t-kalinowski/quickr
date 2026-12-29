@@ -118,11 +118,7 @@ emit_local_decls <- function(vars, scope) {
   map_chr(vars, function(var) {
     # A deferred local needs a colon for every axis even if just one
     # extent is unknown. Its assignment supplies the shape.
-    shape <- if (
-      is_deferred_local(var) ||
-        block_tmp_allocatable(var, scope) ||
-        needs_local_extent(var@dims)
-    ) {
+    shape <- if (is_deferred_local(var) || block_tmp_allocatable(var, scope)) {
       "deferred"
     } else {
       "explicit"
