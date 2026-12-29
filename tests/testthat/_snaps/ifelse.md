@@ -480,3 +480,122 @@
         return out_;
       }
 
+# ifelse keeps the selector length across an earlier reassignment
+
+    Code
+      fn
+    Output
+      function(n, x) {
+          declare(type(n = integer(1)), type(x = double(n)))
+          mask <- x > 0
+          n <- n - 1L
+          yes <- function() 4
+          ifelse(mask, yes(), x)
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(n, x, out_) bind(c)
+        use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! args
+        integer(c_int), intent(in out) :: n
+        real(c_double), intent(in) :: x(n)
+        real(c_double), intent(out) :: out_(n)
+      
+        ! locals
+        logical, allocatable :: mask(:) ! logical
+        ! manifest end
+      
+        allocate(mask(n))
+      
+      
+        mask = (x > 0.0_c_double)
+        n = (n - 1_c_int)
+      
+        block
+          real(c_double), allocatable :: btmp2_(:)
+      
+          if (any(mask)) then
+            block
+              real(c_double) :: btmp1_
+      
+              call yes(btmp1_)
+              if (.not. allocated(btmp2_)) allocate(btmp2_(size(mask, 1, kind=c_ptrdiff_t)))
+              where (mask) btmp2_ = btmp1_
+            end block
+          end if
+          if (any(.not. mask)) then
+            if (.not. allocated(btmp2_)) allocate(btmp2_(size(mask, 1, kind=c_ptrdiff_t)))
+            where (.not. mask) btmp2_ = x
+          end if
+          if (.not. allocated(btmp2_)) allocate(btmp2_(size(mask, 1, kind=c_ptrdiff_t)))
+          out_ = btmp2_
+        end block
+      
+        contains
+          subroutine yes(res)
+            use iso_c_binding, only: c_double
+            implicit none
+      
+            real(c_double), intent(out) :: res
+      
+      
+            res = 4.0_c_double
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        int* const n__,
+        const double* const x__,
+        double* const out___);
+      
+      SEXP fn_(SEXP _args) {
+        // n
+        _args = CDR(_args);
+        SEXP n = CAR(_args);
+        if (TYPEOF(n) != INTSXP) {
+          Rf_error("typeof(n) must be 'integer', not '%s'", Rf_type2char(TYPEOF(n)));
+        }
+        n = Rf_duplicate(n);
+        SETCAR(_args, n);
+        int* const n__ = INTEGER(n);
+        const R_xlen_t n__len_ = Rf_xlength(n);
+        
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        if (n__len_ != 1)
+          Rf_error("length(n) must be 1, not %0.f",
+                    (double)n__len_);
+        const int _as_int_n = Rf_asInteger(n);
+        if (_as_int_n != x__len_)
+          Rf_error("length(x) must equal n,"
+                   " but are %0.f and %0.f",
+                    (double)x__len_, (double)_as_int_n);
+        const R_xlen_t out___len_ = _as_int_n;
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        fn(n__, x__, out___);
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
