@@ -417,3 +417,61 @@ test_that("callbacks keep their input when a capture can still alias it", {
   expect_translation_snapshots(fn)
   expect_quick_identical(fn, list(c(1, 2, 3), TRUE), list(c(1, 2, 3), FALSE))
 })
+
+test_that("a conditional capture follows reallocations until it is local", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)), type(x = double(NA)))
+    x <- c(1, 2, 3)
+    edit <- function() {
+      x <<- c(10, 20)
+      total <- sum(x)
+      x <<- c(1, 2, 3)
+      if (flag) {
+        x[1L] <- x[1L] + 1
+      }
+      x[2L] <<- 8
+      total + sum(x)
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, TRUE, FALSE)
+})
+
+test_that("a callback edits the current length after a sibling resizes the host", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)), type(x = double(NA)))
+    x <- c(1, 2, 3)
+    resize <- function() {
+      x <<- c(6, 7, 8, 9)
+      NULL
+    }
+    edit <- function() {
+      resize()
+      if (flag) {
+        x <- sapply(x, function(a) a + 1)
+      }
+      x <<- c(10, 20)
+      sum(x) + length(x)
+    }
+    edit()
+  }
+  expect_quick_identical(fn, TRUE, FALSE)
+})
+
+test_that("a whole-array write checks the current extent of a capture", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)), type(x = double(NA)))
+    x <- c(1, 2, 3)
+    edit <- function() {
+      x <<- c(6, 7, 8, 9)
+      if (flag) {
+        x <- c(1, 2, 3, 4)
+      }
+      x <<- c(10, 20)
+      sum(x) + length(x)
+    }
+    edit()
+  }
+  expect_quick_identical(fn, TRUE, FALSE)
+})

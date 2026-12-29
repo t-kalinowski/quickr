@@ -83,8 +83,9 @@ scope_procedure_vars <- function(scope) {
 # copy gets its own size inquiry, even if its source later changes shape.
 storage_dimension_view <- function(var) {
   stopifnot(inherits(var, Variable), !is.null(var@name))
-  # A conditional local and its backing array have the host's entry size.
-  # Specification expressions run before its pointer has been associated.
+  # A conditional local's pointer cannot appear in entry declarations.
+  # A fixed copy uses the host's size. A resizable copy gets its shape
+  # from the array assignment that first detaches it.
   if (!is.null(var@capture_storage)) {
     return(var)
   }

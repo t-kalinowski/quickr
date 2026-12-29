@@ -93,6 +93,8 @@ prepare_reassignment <- function(name, target, value, scope, hoist) {
   ) {
     value@scalar_fill <- TRUE
   }
+  # The shape check can be the first read after a host reallocation.
+  read_capture(target, scope, hoist)
   check_assignment_compatible(name, target, value, hoist, scope)
   if (deferred && value@scalar_fill) {
     # A fill such as matrix(sum(out), n, m) needs the old array.

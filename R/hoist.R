@@ -82,6 +82,7 @@ new_hoist <- function(
       var <- scope_read_variable(name, lookup)
       if (inherits(var, Variable)) {
         h$read_binding(scope_variable_binding(name, lookup))
+        read_capture(var, procedure, h)
       }
       var
     }

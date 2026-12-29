@@ -38,6 +38,14 @@ set_r <- function(self, value) {
 )
 
 
+CaptureStorage := new_class(
+  properties = list(
+    name = prop_string,
+    host = prop_string,
+    deferred = prop_bool
+  )
+)
+
 # the print method for this should only print non-null values
 Variable := new_class(
   properties = list(
@@ -109,7 +117,7 @@ Variable := new_class(
     allocate_at_write = prop_bool,
 
     # A conditional local follows its host until a write needs private storage.
-    capture_storage = prop_optional_string,
+    capture_storage = NULL | CaptureStorage,
 
     # Compiler-created storage cannot be a target of a closure's <<-.
     is_temporary = prop_bool,

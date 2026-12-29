@@ -22,6 +22,26 @@ test_that("a parallel array edit takes one copy outside the loop", {
   expect_quick_identical(fn, list(x, TRUE), list(x, FALSE))
 })
 
+test_that("a parallel loop keeps private storage only after a local write", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)), type(x = double(NA)))
+    x <- c(1, 2, 3)
+    edit <- function() {
+      x <<- c(6, 7, 8, 9)
+      declare(parallel())
+      for (i in seq_along(x)) {
+        if (flag) x[i] <- x[i] + 1
+      }
+      x <<- c(10, 20)
+      sum(x) + length(x)
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  skip_if_no_openmp()
+  expect_quick_identical(fn, TRUE, FALSE)
+})
+
 test_that("declare(parallel()) and declare(omp()) parallelize loops", {
   skip_if_no_openmp()
 

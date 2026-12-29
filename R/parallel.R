@@ -23,11 +23,16 @@ register_openmp_capture <- function(scope, var) {
   local <- var@name
   if (is.null(state$openmp$captures[[local]])) {
     flag <- scope_unique_var(scope, "logical")@name
-    host <- scope_root(scope)[[var@r_name]]@name
+    capture <- var@capture_storage
+    restore <- if (capture@deferred) {
+      glue("deallocate({capture@name})")
+    } else {
+      glue("{local} => {capture@host}")
+    }
     state$openmp$captures[[local]] <- list(
       flag = flag,
       before = copy_capture(var, flag),
-      after = glue("if (.not. {flag}) {local} => {host}")
+      after = glue("if (.not. {flag}) {restore}")
     )
   }
   state$openmp$captures[[local]]$flag

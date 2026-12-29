@@ -152,11 +152,14 @@ bind_captures <- function(stmts, copies, scope) {
   inits <- targets <- character()
   # Insert backwards so statement numbers and directives stay valid.
   for (name in rev(names(copies))) {
-    if (capture_can_change(stmts, copies[[name]], scope)) {
-      # Validate the lexical owner before introducing the local. A nearer
-      # argument can hide root storage with the same R name.
-      binding <- scope_variable_binding(name, scope)
-      host <- binding$scope[[binding$name]]
+    # A nearer argument can hide root storage with the same R name.
+    binding <- scope_variable_binding(name, scope)
+    host <- binding$scope[[binding$name]]
+    # A resize before the first assignment also invalidates an automatic
+    # array whose extent was taken on procedure entry.
+    deferred <- is_deferred_local(host)
+    start <- if (deferred) 1L else copies[[name]]
+    if (capture_can_change(stmts, start, scope)) {
       local <- make_shadow_fortran_name(scope, host@name)
       storage <- make_shadow_fortran_name(scope, host@name, "__copy_")
       scope_reserve_fortran_name(scope, storage)
@@ -166,9 +169,15 @@ bind_captures <- function(stmts, copies, scope) {
         name = local,
         r_name = name,
         logical_as_int = logical_as_int(host),
-        capture_storage = storage
+        capture_storage = CaptureStorage(
+          name = storage,
+          host = host@name,
+          deferred = deferred
+        )
       )
-      inits <- c(inits, glue("{local} => {host@name}"))
+      if (!deferred) {
+        inits <- c(inits, glue("{local} => {host@name}"))
+      }
       targets <- c(targets, host@name)
       next
     }
@@ -183,16 +192,39 @@ bind_captures <- function(stmts, copies, scope) {
   list(stmts = stmts, inits = inits, targets = targets)
 }
 
+# Reallocation invalidates a pointer into the host, including when a
+# sibling procedure resizes it. Until the first write, associate at the
+# read site. Only private storage has a lifetime we can query safely.
+read_capture <- function(var, scope, hoist) {
+  storage <- var@capture_storage
+  if (is.null(storage) || !storage@deferred) {
+    return(invisible())
+  }
+  if (scope_in_openmp(scope)) {
+    register_openmp_capture(scope, var)
+  } else {
+    hoist$emit(glue(
+      "if (.not. allocated({storage@name})) {var@name} => {storage@host}"
+    ))
+  }
+}
+
 copy_capture <- function(var, flag = NULL) {
   local <- var@name
-  storage <- var@capture_storage
-  bound <- glue("associated({local}, {storage})")
+  capture <- var@capture_storage
+  storage <- capture@name
+  bound <- if (capture@deferred) {
+    glue("allocated({storage})")
+  } else {
+    glue("associated({local}, {storage})")
+  }
+  source <- if (capture@deferred) capture@host else local
   # A parallel region needs the previous association when it exits.
   str_flatten_lines(
     if (!is.null(flag)) glue("{flag} = {bound}"),
     glue(
       "if (.not. {flag %||% bound}) then
-         {storage} = {local}
+         {storage} = {source}
          {local} => {storage}
        end if"
     )

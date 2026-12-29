@@ -160,12 +160,24 @@ compile_sapply_assignment <- function(
       !has_binding(proc$host_writes, possible_host_binding(iterable_binding))
     if (reuse_iterable) {
       iterable_storage <- iterable_value
+    } else if (
+      !is.null(iterable_value@capture_storage) &&
+        iterable_value@capture_storage@deferred
+    ) {
+      # A call can resize the input after this procedure's declarations.
+      # Let array assignment allocate the snapshot at its actual extent.
+      iterable_storage <- hoist$declare_tmp(
+        mode = iterable_value@mode,
+        dims = rep(list(NA_integer_), iterable_value@rank)
+      )
     } else {
       iterable_storage <- scope_unique_var(
         scope,
         mode = iterable_value@mode,
         dims = iterable_value@dims
       )
+    }
+    if (!reuse_iterable) {
       iterable_tmp_assign <- glue("{iterable_storage@name} = {iterable_val}")
     }
     bounds <- if (passes_as_scalar(iterable_value)) {

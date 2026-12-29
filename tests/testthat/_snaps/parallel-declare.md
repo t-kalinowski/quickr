@@ -158,6 +158,117 @@
         return _ans;
       }
 
+# a parallel loop keeps private storage only after a local write
+
+    Code
+      fn
+    Output
+      function(flag) {
+          declare(type(flag = logical(1)), type(x = double(NA)))
+          x <- c(1, 2, 3)
+          edit <- function() {
+            x <<- c(6, 7, 8, 9)
+            declare(parallel())
+            for (i in seq_along(x)) {
+              if (flag) x[i] <- x[i] + 1
+            }
+            x <<- c(10, 20)
+            sum(x) + length(x)
+          }
+          edit()
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(flag, out_) bind(c)
+        use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! args
+        integer(c_int), intent(in) :: flag ! logical
+        real(c_double), intent(out) :: out_
+      
+        ! locals
+        real(c_double), allocatable :: x(:)
+      
+        ! targets
+        target :: x
+        ! manifest end
+      
+      
+        x = [ 1.0_c_double, 2.0_c_double, 3.0_c_double ]
+      
+        call edit(out_)
+      
+        contains
+          subroutine edit(res)
+            use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+            implicit none
+      
+            real(c_double), intent(out) :: res
+            real(c_double), pointer, contiguous :: x__local_(:)
+            real(c_double), target, allocatable :: x__copy_(:)
+            integer(c_int) :: i
+            logical :: ctmp1_ ! logical
+      
+            x = [ 6.0_c_double, 7.0_c_double, 8.0_c_double, 9.0_c_double ]
+      
+            if (.not. allocated(x__copy_)) x__local_ => x
+            ctmp1_ = allocated(x__copy_)
+            if (.not. ctmp1_) then
+              x__copy_ = x
+              x__local_ => x__copy_
+            end if
+            !$omp parallel do reduction(.or.: ctmp1_)
+            do i = 1, size(x__local_)
+              if ((flag/=0)) then
+                ctmp1_ = .true.
+                x__local_(i) = (x__local_(i) + 1.0_c_double)
+              end if
+            end do
+            !$omp end parallel do
+            if (.not. ctmp1_) deallocate(x__copy_)
+            x = [ 10.0_c_double, 20.0_c_double ]
+            if (.not. allocated(x__copy_)) x__local_ => x
+            if (.not. allocated(x__copy_)) x__local_ => x
+            res = (sum(x__local_) + size(x__local_))
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(const int* const flag__, double* const out___);
+      
+      SEXP fn_(SEXP _args) {
+        // flag
+        _args = CDR(_args);
+        SEXP flag = CAR(_args);
+        if (TYPEOF(flag) != LGLSXP) {
+          Rf_error("typeof(flag) must be 'logical', not '%s'", Rf_type2char(TYPEOF(flag)));
+        }
+        const int* const flag__ = LOGICAL(flag);
+        const R_xlen_t flag__len_ = Rf_xlength(flag);
+        
+        if (flag__len_ != 1)
+          Rf_error("length(flag) must be 1, not %0.f",
+                    (double)flag__len_);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        fn(flag__, out___);
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
 # parallel sapply needs no error handling for matching slices
 
     Code
