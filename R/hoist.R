@@ -185,8 +185,7 @@ hoist_unless_name <- function(x, hoist, hoist_literals = FALSE) {
     mode = x@value@mode,
     dims = x@value@dims,
     hoist = hoist,
-    logical_as_int = logical_as_int(x@value) &&
-      !isTRUE(x@logical_booleanized)
+    logical_as_int = x@logical_as_int
   )
 }
 
@@ -219,7 +218,7 @@ save_operand <- function(value, hoist) {
     dims = value@value@dims,
     hoist = hoist,
     integer_kind = value@value@integer_kind,
-    logical_as_int = logical_as_int(value@value) && !value@logical_booleanized
+    logical_as_int = value@logical_as_int
   )
   saved@value@input_shape <- value@value@input_shape
   saved
