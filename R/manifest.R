@@ -287,6 +287,9 @@ dims2f_eval_base_env[["quickr_storage_dim"]] <- function(
   declared,
   at_use = FALSE
 ) {
+  if (is.null(axis)) {
+    return(name)
+  }
   glue("size({name}, {axis}, kind=c_ptrdiff_t)")
 }
 dims2f_eval_base_env[["quickr_seq_length"]] <- function(from, to, by) {
@@ -338,21 +341,12 @@ dims2f_eval_base_env[["max"]] <- function(...) {
 resolve_storage_dims <- function(dims, visible) {
   stopifnot(is.list(dims), is.character(visible))
   visible <- tolower(visible)
+  # A result can outlive the block or procedure storage that computed it.
+  # Keep the nearest storage visible to its new owner.
   in_scope <- function(dim) {
-    if (
-      is_call(dim, "quickr_storage_dim") &&
-        !tolower(dim[[2L]]) %in% visible
-    ) {
-      # A result can outlive the block or procedure storage that computed it.
-      # Its declaration keeps the nearest dimension visible to its new owner.
-      return(in_scope(dim[[4L]]))
-    }
-    if (is.call(dim)) {
-      return(as.call(lapply(as.list(dim), in_scope)))
-    }
-    dim
+    if (tolower(dim[[2L]]) %in% visible) dim
   }
-  lapply(dims, in_scope)
+  lapply(dims, declared_dim, in_scope)
 }
 
 dims2f <- function(dims, scope) {

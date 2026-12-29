@@ -717,6 +717,16 @@ local copy. If `x` starts with three elements, `x[1L] <- 1` followed by
 If the first assignment to `saved` is skipped, a later
 `saved <- double(length(x))` allocates it using the length at that point.
 
+Scalar counts follow the same rule. After `if (flag) k <- 3L` and
+`k <<- 9L`, `y <- integer(k)` creates three elements if the local
+assignment ran and nine otherwise. Later changes to `k` leave
+`length(y)` unchanged. The closure can return this length or use `y`
+in another call. Returning `y` itself requires the caller to supply
+storage of the right size. For `make <- function(n) integer(n)`, the call
+`make(k)` supplies the count `k`. If the caller would have to infer the size
+from a count computed only inside the closure, quickr reports a
+translation error.
+
 An assignment to the whole local array can also change its length
 when the enclosing declaration has an `NA` axis. For example, if
 `x` starts as `c(1, 2, 3)`, then `if (flag) x <- c(10, 20)` followed

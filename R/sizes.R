@@ -156,13 +156,18 @@ substitute_declared_sizes <- function(e) {
 }
 
 
-# Caller declarations and the C bridge retain the original dimension contract.
-declared_dim <- function(dim) {
+# Follow stored copies back to the declared dimension. A caller can keep
+# an earlier inquiry when the corresponding storage is visible there.
+declared_dim <- function(dim, lookup = NULL) {
   if (is_call(dim, "quickr_storage_dim")) {
-    return(declared_dim(dim[[4L]]))
+    found <- if (!is.null(lookup)) lookup(dim)
+    if (!is.null(found)) {
+      return(found)
+    }
+    return(declared_dim(dim[[4L]], lookup))
   }
   if (is.call(dim)) {
-    return(as.call(lapply(as.list(dim), declared_dim)))
+    return(as.call(lapply(as.list(dim), declared_dim, lookup)))
   }
   dim
 }
@@ -186,13 +191,19 @@ dimension_symbols <- function(dim, include_storage = FALSE) {
 
 # A later write matters only if it can reach this use on a subsequent
 # iteration or call. Count nested writes conservatively, including <<-.
-sequence_count_is_stable <- function(name, var, scope) {
+size_binding_is_stable <- function(name, var, scope) {
   if (var@modified) {
     return(FALSE)
   }
-  if (var@is_arg) {
+  if (var@is_arg && !scope_is_closure(scope)) {
     return(TRUE)
   }
+  binding <- scope_variable_binding(as.character(name), scope)
+  owner <- binding$scope
+  if (scope_kind(owner) == "closure_formals") {
+    return(TRUE)
+  }
+  name <- as.symbol(binding$name)
 
   writes <- function(e, repeated) {
     if (!is.call(e)) {
@@ -213,9 +224,39 @@ sequence_count_is_stable <- function(name, var, scope) {
       unlist(lapply(as.list(e)[-1L], writes, repeated), use.names = FALSE)
     )
   }
-  owner <- scope_variable_binding(as.character(name), scope)$scope
   sites <- writes(body(scope_closure(owner)), scope_is_closure(scope))
-  length(sites) <= 1L || !any(sites)
+  # A local has an initializer. An argument already has its entry value.
+  !any(sites) || (!var@is_arg && length(sites) <= 1L)
+}
+
+# A local initialized from unchanged inputs can still have a caller-visible
+# size. Replaying its expression after a write or under a shadow would read
+# a different value. Use the saved scalar in that case.
+size_available_on_entry <- function(name, var, scope) {
+  # A writable copy has no initializer that can be replayed on entry.
+  if (
+    (!var@is_arg && is.null(var@r)) ||
+      !size_binding_is_stable(name, var, scope)
+  ) {
+    return(FALSE)
+  }
+  if (var@is_arg || is.numeric(var@r)) {
+    return(TRUE)
+  }
+
+  owner <- scope_variable_binding(as.character(name), scope)$scope
+  for (symbol in all.vars(var@r)) {
+    input <- scope[[symbol]]
+    if (
+      !inherits(input, Variable) ||
+        !input@is_arg ||
+        !identical(input, owner[[symbol]]) ||
+        !size_binding_is_stable(as.symbol(symbol), input, scope)
+    ) {
+      return(FALSE)
+    }
+  }
+  TRUE
 }
 
 # A constructor evaluates its size here. Other callers only need the
@@ -259,7 +300,7 @@ r2size <- function(r, scope, hoist = NULL, sequence = FALSE) {
         if (is_size_name(r)) {
           return(r)
         }
-        var <- get0(as.character(r), scope)
+        var <- read_variable(as.character(r), scope)
         if (!inherits(var, Variable)) {
           stop("could not resolve size: ", as.character(r))
         }
@@ -267,9 +308,24 @@ r2size <- function(r, scope, hoist = NULL, sequence = FALSE) {
         if (!identical(var@mode, "integer") || !passes_as_scalar(var)) {
           warning("size is not an integer:", as.character(r))
         }
-        # A sequence supplies its runtime length. Scalar fills still
-        # need a size to allocate.
-        if (sequence && !sequence_count_is_stable(r, var, scope)) {
+        # A closure can use an unchanged argument or literal on entry.
+        # Read other counts from the current binding at the statement.
+        if (scope_is_closure(scope) && passes_as_scalar(var)) {
+          entry <- size_available_on_entry(r, var, scope)
+          if (!entry || var@is_arg) {
+            # A scalar has no axis. Keep its native name even when a
+            # later assignment shadows the argument before declarations
+            # are emitted. Only an entry value is visible to the caller.
+            return(call(
+              "quickr_storage_dim",
+              var@name,
+              NULL,
+              if (entry) as.symbol(var@name) else NA_integer_,
+              at_use = !entry
+            ))
+          }
+        } else if (sequence && !size_binding_is_stable(r, var, scope)) {
+          # A sequence supplies its own runtime length.
           return(NA_integer_)
         }
         if ((var@is_arg && !var@modified) || identical(var@r, r)) {
@@ -299,7 +355,7 @@ r2size <- function(r, scope, hoist = NULL, sequence = FALSE) {
         if (op %in% c("+", "-", "/", "*", "^", "%/%", "%%")) {
           args <- as.list(r)[-1]
           args <- lapply(args, resolve)
-          if (anyNA(rapply(args, as.list))) {
+          if (any(map_lgl(args, is_scalar_na))) {
             return(NA_integer_)
           }
           cl <- as.call(c(r[[1]], args))

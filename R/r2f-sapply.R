@@ -139,7 +139,8 @@ compile_sapply_assignment <- function(
     out_dims <- if (res_var@rank == 0L) {
       list(iterable_len_expr)
     } else {
-      c(res_var@dims, list(iterable_len_expr))
+      dims <- closure_result_dims(proc$result_dims, NULL, scope)
+      c(lapply(dims, declared_dim), list(iterable_len_expr))
     }
     out_var@mode <- res_var@mode
     out_var@dims <- out_dims

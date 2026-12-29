@@ -2983,6 +2983,516 @@
         return out_;
       }
 
+# a constructor reads the current scalar capture
+
+    Code
+      fn
+    Output
+      function(k, flag) {
+          declare(type(k = integer(1)), type(flag = logical(1)))
+          edit <- function() {
+            if (flag) {
+              k <- 3L
+            }
+            k <<- 9L
+            y <- integer(k)
+            length(y)
+          }
+          edit()
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(k, flag, out_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_int, c_null_char
+        implicit none
+      
+        ! manifest start
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
+        ! args
+        integer(c_int), intent(in out) :: k
+        integer(c_int), intent(in) :: flag ! logical
+        integer(c_int), intent(out) :: out_
+      
+        ! targets
+        target :: k
+        ! manifest end
+      
+      
+      
+        call edit(out_)
+        if (quickr_err_msg(1) /= c_null_char) return
+      
+        contains
+          subroutine edit(res)
+            use iso_c_binding, only: c_int, c_ptrdiff_t
+            implicit none
+      
+            integer(c_int), intent(out) :: res
+            integer(c_int), pointer :: k__local_
+            integer(c_int), target :: k__copy_
+            integer(c_int), allocatable :: y(:)
+      
+            k__local_ => k
+            if ((flag/=0)) then
+              k__copy_ = 3_c_int
+              k__local_ => k__copy_
+            end if
+            k = 9_c_int
+            if (k__local_ < 0) then
+              call quickr_set_error_msg("invalid 'length' argument")
+              return
+            end if
+            if (allocated(y)) then
+              if (size(y, 1, kind=c_ptrdiff_t) /= (k__local_)) deallocate(y)
+            end if
+            if (.not. allocated(y)) allocate(y(k__local_))
+            y = 0_c_int
+            res = size(y)
+          end subroutine
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        int* const k__,
+        const int* const flag__,
+        int* const out___,
+        char* quickr_err_msg);
+      
+      SEXP fn_(SEXP _args) {
+        // k
+        _args = CDR(_args);
+        SEXP k = CAR(_args);
+        if (TYPEOF(k) != INTSXP) {
+          Rf_error("typeof(k) must be 'integer', not '%s'", Rf_type2char(TYPEOF(k)));
+        }
+        k = Rf_duplicate(k);
+        SETCAR(_args, k);
+        int* const k__ = INTEGER(k);
+        const R_xlen_t k__len_ = Rf_xlength(k);
+        
+        // flag
+        _args = CDR(_args);
+        SEXP flag = CAR(_args);
+        if (TYPEOF(flag) != LGLSXP) {
+          Rf_error("typeof(flag) must be 'logical', not '%s'", Rf_type2char(TYPEOF(flag)));
+        }
+        const int* const flag__ = LOGICAL(flag);
+        const R_xlen_t flag__len_ = Rf_xlength(flag);
+        
+        if (k__len_ != 1)
+          Rf_error("length(k) must be 1, not %0.f",
+                    (double)k__len_);
+        if (flag__len_ != 1)
+          Rf_error("length(flag) must be 1, not %0.f",
+                    (double)flag__len_);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(INTSXP, out___len_));
+        int* out___ = INTEGER(out_);
+        
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
+        fn(
+          k__,
+          flag__,
+          out___,
+          quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
+# a fill can allocate after an earlier assignment was skipped
+
+    Code
+      fn
+    Output
+      function(flag) {
+          declare(type(flag = logical(1)), type(x = double(NA)))
+          x <- c(1, 2, 3)
+          edit <- function() {
+            if (flag) {
+              x[1L] <- 1
+            }
+            if (flag) {
+              y <- double(length(x))
+            }
+            y <- double(length(x))
+            sum(y)
+          }
+          edit()
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(flag, out_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_double, c_int, c_null_char, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
+        ! args
+        integer(c_int), intent(in) :: flag ! logical
+        real(c_double), intent(out) :: out_
+      
+        ! locals
+        real(c_double), allocatable :: x(:)
+      
+        ! targets
+        target :: x
+        ! manifest end
+      
+      
+        x = [ 1.0_c_double, 2.0_c_double, 3.0_c_double ]
+      
+        call edit(out_)
+        if (quickr_err_msg(1) /= c_null_char) return
+      
+        contains
+          subroutine edit(res)
+            use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+            implicit none
+      
+            real(c_double), intent(out) :: res
+            real(c_double), pointer, contiguous :: x__local_(:)
+            real(c_double), target, allocatable :: x__copy_(:)
+            real(c_double), allocatable :: y(:)
+      
+            if ((flag/=0)) then
+              block
+                real(c_double) :: btmp1_
+      
+                btmp1_ = 1.0_c_double
+                if (.not. allocated(x__copy_)) x__local_ => x
+                if (.not. allocated(x__copy_)) then
+                  x__copy_ = x
+                  x__local_ => x__copy_
+                end if
+                x__local_(1_c_int) = btmp1_
+              end block
+            end if
+            if ((flag/=0)) then
+              if (.not. allocated(x__copy_)) x__local_ => x
+              if (size(x__local_, 1, kind=c_ptrdiff_t) < 0) then
+                call quickr_set_error_msg("invalid 'length' argument")
+                return
+              end if
+              if (allocated(y)) then
+                if (size(y, 1, kind=c_ptrdiff_t) /= (size(x__local_, 1, kind=c_ptrdiff_t))) deallocate(y)
+              end if
+              if (.not. allocated(y)) allocate(y(size(x__local_, 1, kind=c_ptrdiff_t)))
+              y = 0.0_c_double
+            end if
+            if (.not. allocated(x__copy_)) x__local_ => x
+            if (size(x__local_, 1, kind=c_ptrdiff_t) < 0) then
+              call quickr_set_error_msg("invalid 'length' argument")
+              return
+            end if
+            if (allocated(y)) then
+              if (size(y, 1, kind=c_ptrdiff_t) /= (size(x__local_, 1, kind=c_ptrdiff_t))) deallocate(y)
+            end if
+            if (.not. allocated(y)) allocate(y(size(x__local_, 1, kind=c_ptrdiff_t)))
+            y = 0.0_c_double
+            res = sum(y)
+          end subroutine
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const int* const flag__,
+        double* const out___,
+        char* quickr_err_msg);
+      
+      SEXP fn_(SEXP _args) {
+        // flag
+        _args = CDR(_args);
+        SEXP flag = CAR(_args);
+        if (TYPEOF(flag) != LGLSXP) {
+          Rf_error("typeof(flag) must be 'logical', not '%s'", Rf_type2char(TYPEOF(flag)));
+        }
+        const int* const flag__ = LOGICAL(flag);
+        const R_xlen_t flag__len_ = Rf_xlength(flag);
+        
+        if (flag__len_ != 1)
+          Rf_error("length(flag) must be 1, not %0.f",
+                    (double)flag__len_);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
+        fn(flag__, out___, quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
+# each writer can initialize a local whose first assignment was skipped
+
+    Code
+      fn
+    Output
+      function(flag) {
+          declare(type(flag = logical(1)), type(x = double(NA)))
+          x <- c(1, 2, 3)
+          pair <- function() c(10, 20)
+          edit <- function() {
+            if (flag) {
+              x[1L] <- 4
+              a <- b <- mapped <- double(length(x))
+              diagonal <- diag(length(x))
+            }
+            a <- c(5, 6)
+            b <- pair()
+            mapped <- sapply(seq_len(4L), function(i) as.double(i))
+            diagonal <- diag(2L)
+            c(sum(a), sum(b), sum(mapped), sum(diagonal), sum(x))
+          }
+          edit()
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(flag, out_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_double, c_int, c_null_char, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
+        ! args
+        integer(c_int), intent(in) :: flag ! logical
+        real(c_double), intent(out) :: out_(5)
+      
+        ! locals
+        real(c_double), allocatable :: x(:)
+      
+        ! targets
+        target :: x
+        ! manifest end
+      
+      
+        x = [ 1.0_c_double, 2.0_c_double, 3.0_c_double ]
+      
+      
+        call edit(out_)
+        if (quickr_err_msg(1) /= c_null_char) return
+      
+        contains
+          subroutine pair(res)
+            use iso_c_binding, only: c_double, c_ptrdiff_t
+            implicit none
+      
+            real(c_double), intent(out) :: res(:)
+      
+      
+            if (2 /= size(res, 1, kind=c_ptrdiff_t)) then
+              call quickr_set_error_msg("closure result shape does not match output shape")
+              return
+            end if
+            res = [ 10.0_c_double, 20.0_c_double ]
+          end subroutine
+          subroutine closure1_(i, res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            integer(c_int), intent(in) :: i
+            real(c_double), intent(out) :: res
+      
+      
+            res = real(i, kind=c_double)
+          end subroutine
+          subroutine edit(res)
+            use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+            implicit none
+      
+            real(c_double), intent(out) :: res(:)
+            real(c_double), pointer, contiguous :: x__local_(:)
+            real(c_double), target, allocatable :: x__copy_(:)
+            real(c_double), allocatable :: mapped(:)
+            real(c_double), allocatable :: b(:)
+            real(c_double), allocatable :: a(:)
+            real(c_double), allocatable :: diagonal(:, :)
+            integer(c_int) :: ctmp1_
+      
+            if ((flag/=0)) then
+              block
+                real(c_double) :: btmp1_
+      
+                btmp1_ = 4.0_c_double
+                if (.not. allocated(x__copy_)) x__local_ => x
+                if (.not. allocated(x__copy_)) then
+                  x__copy_ = x
+                  x__local_ => x__copy_
+                end if
+                x__local_(1_c_int) = btmp1_
+              end block
+              if (.not. allocated(x__copy_)) x__local_ => x
+              if (size(x__local_, 1, kind=c_ptrdiff_t) < 0) then
+                call quickr_set_error_msg("invalid 'length' argument")
+                return
+              end if
+              if (allocated(mapped)) then
+                if (size(mapped, 1, kind=c_ptrdiff_t) /= (size(x__local_, 1, kind=c_ptrdiff_t))) deallocate(mapped)
+              end if
+              if (.not. allocated(mapped)) allocate(mapped(size(x__local_, 1, kind=c_ptrdiff_t)))
+              mapped = 0.0_c_double
+              b = mapped
+              a = b
+              block
+                real(c_double) :: btmp1_
+                integer(c_int) :: btmp2_
+      
+                if (.not. allocated(x__copy_)) x__local_ => x
+                btmp1_ = 1.0_c_double
+                if (allocated(diagonal)) then
+          if (size(diagonal, 1, kind=c_ptrdiff_t) /= (size(x__local_, 1, kind=c_ptrdiff_t)) .or. size(diagonal, 2, kind=c_ptrdiff_t) /=&
+          & (size(x__local_, 1, kind=c_ptrdiff_t))) deallocate(diagonal)
+                end if
+      if (.not. allocated(diagonal)) allocate(diagonal(size(x__local_, 1, kind=c_ptrdiff_t), size(x__local_, 1, kind=c_ptrdiff_t)))
+                diagonal = 0.0_c_double
+                do btmp2_ = 1_c_int, int(size(x__local_, 1, kind=c_ptrdiff_t), kind=c_int)
+                  diagonal(btmp2_, btmp2_) = btmp1_
+                end do
+              end block
+            end if
+            a = [ 5.0_c_double, 6.0_c_double ]
+            if (allocated(b)) then
+              if (size(b, 1, kind=c_ptrdiff_t) /= (2)) deallocate(b)
+            end if
+            if (.not. allocated(b)) allocate(b(2))
+            call pair(b)
+            if (quickr_err_msg(1) /= c_null_char) return
+            if (allocated(mapped)) then
+              if (size(mapped, 1, kind=c_ptrdiff_t) /= (4)) deallocate(mapped)
+            end if
+            if (.not. allocated(mapped)) allocate(mapped(4))
+            do ctmp1_ = 1, 4_c_int
+              call closure1_(ctmp1_, mapped(ctmp1_))
+      
+            end do
+      
+      
+            block
+              real(c_double) :: btmp1_
+              real(c_double) :: btmp2_(2, 2)
+              integer(c_int) :: btmp3_
+      
+              btmp1_ = 1.0_c_double
+              btmp2_ = 0.0_c_double
+              do btmp3_ = 1_c_int, int(2, kind=c_int)
+                btmp2_(btmp3_, btmp3_) = btmp1_
+              end do
+              diagonal = btmp2_
+            end block
+            if (.not. allocated(x__copy_)) x__local_ => x
+            res = [ sum(a), sum(b), sum(mapped), sum(diagonal), sum(x__local_) ]
+          end subroutine
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const int* const flag__,
+        double* const out___,
+        char* quickr_err_msg);
+      
+      SEXP fn_(SEXP _args) {
+        // flag
+        _args = CDR(_args);
+        SEXP flag = CAR(_args);
+        if (TYPEOF(flag) != LGLSXP) {
+          Rf_error("typeof(flag) must be 'logical', not '%s'", Rf_type2char(TYPEOF(flag)));
+        }
+        const int* const flag__ = LOGICAL(flag);
+        const R_xlen_t flag__len_ = Rf_xlength(flag);
+        
+        if (flag__len_ != 1)
+          Rf_error("length(flag) must be 1, not %0.f",
+                    (double)flag__len_);
+        const R_xlen_t out___len_ = 5;
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
+        fn(flag__, out___, quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
 # a named call result keeps its size after a capture changes
 
     Code
