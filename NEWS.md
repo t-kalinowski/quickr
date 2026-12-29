@@ -1,5 +1,9 @@
 # quickr (development version)
 
+- Parentheses now preserve logical values and direct matrix writes.
+  For example, `!(x)` compiles for a logical input, and `out <- (crossprod(x))`
+  avoids an extra assignment to `out`.
+
 - Passing a logical input to a local closure now works for both required
   and optional arguments. Previously the generated call could pass a
   Fortran logical value to a procedure expecting an integer.
