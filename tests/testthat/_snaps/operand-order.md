@@ -743,6 +743,205 @@
         return out_;
       }
 
+# solves preserve the coefficient matrix while computing the right hand side
+
+    Code
+      fn
+    Output
+      function(x) {
+          declare(type(x = double(2, 2)))
+          change <- function() {
+            x[1L, 1L] <<- x[1L, 1L] + 1
+            x
+          }
+          cbind(
+            solve(x, change()),
+            qr.solve(x, change()),
+            forwardsolve(x, change()),
+            backsolve(x, change())
+          )
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, out_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_double, c_int, c_null_char
+        implicit none
+      
+        ! manifest start
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
+        ! args
+        real(c_double), intent(in out) :: x(2, 2)
+        real(c_double), intent(out) :: out_(2, 8)
+        ! manifest end
+      
+      
+      
+        block
+          real(c_double) :: btmp1_(2, 2)
+          real(c_double) :: btmp2_(2, 2)
+          real(c_double) :: btmp3_(2, 2)
+          real(c_double) :: btmp4_(2, 2)
+          integer(c_int) :: btmp5_(2)
+          integer(c_int) :: btmp6_
+          real(c_double) :: btmp7_(2, 2)
+          real(c_double) :: btmp8_(2, 2)
+          real(c_double) :: btmp9_(2, 2)
+          real(c_double) :: btmp10_(2, 2)
+          real(c_double) :: btmp11_(2)
+          integer(c_int) :: btmp12_(2)
+          real(c_double) :: btmp13_(2, 2)
+          integer(c_int) :: btmp14_
+          integer(c_int) :: btmp15_
+          real(c_double) :: btmp16_(2, 2)
+          integer(c_int) :: btmp17_
+          real(c_double) :: btmp18_(2, 2)
+          integer(c_int) :: btmp19_
+          integer(c_int) :: btmp20_
+          real(c_double) :: btmp21_(2, 2)
+          real(c_double) :: btmp22_(2, 2)
+          real(c_double) :: btmp23_(2, 2)
+          real(c_double) :: btmp24_(2, 2)
+          real(c_double) :: btmp25_(2, 2)
+          real(c_double) :: btmp26_(2, 2)
+      
+          btmp2_ = x
+          call change(btmp1_)
+          btmp3_ = btmp2_
+          btmp4_ = btmp1_
+          call dgesv(int(2, kind=c_int), int(2, kind=c_int), btmp3_, int(2, kind=c_int), btmp5_, btmp4_, int(2, kind=c_int), btmp6_)
+          if (btmp6_ > 0_c_int) then
+            call quickr_set_error_msg("Lapack routine dgesv: system is exactly singular")
+            return
+          end if
+          if (btmp6_ < 0_c_int) then
+            call quickr_set_error_msg("Lapack routine dgesv: illegal argument")
+            return
+          end if
+          btmp8_ = x
+          call change(btmp7_)
+          btmp9_ = btmp8_
+          btmp10_ = 0.0_c_double
+          btmp10_(1:2, 1:2) = btmp7_
+          do btmp15_ = 1_c_int, int(2, kind=c_int)
+            btmp12_(btmp15_) = btmp15_
+          end do
+      call dqrdc2(btmp9_, int(2, kind=c_int), int(2, kind=c_int), int(2, kind=c_int), 1e-07_c_double, btmp14_, btmp11_, btmp12_, btmp13_)
+          if (btmp14_ < int(2, kind=c_int)) then
+            call quickr_set_error_msg("rank deficient matrix in qr.solve")
+            return
+          end if
+          btmp16_ = 0.0_c_double
+          call dqrcf(btmp9_, int(2, kind=c_int), btmp14_, btmp11_, btmp10_, int(2, kind=c_int), btmp16_, btmp17_)
+          if (btmp17_ /= 0_c_int) then
+            call quickr_set_error_msg("exact singularity in 'qr.coef'")
+            return
+          end if
+          btmp18_ = 0.0_c_double
+          do btmp20_ = 1_c_int, int(2, kind=c_int)
+            do btmp19_ = 1_c_int, btmp14_
+              btmp18_(btmp12_(btmp19_), btmp20_) = btmp16_(btmp19_, btmp20_)
+            end do
+          end do
+          btmp22_ = x
+          call change(btmp21_)
+          btmp23_ = btmp21_
+      call dtrsm('L', 'L', 'N', 'N', int(2, kind=c_int), int(2, kind=c_int), 1.0_c_double, btmp22_, int(2, kind=c_int), btmp23_, int(2,&
+      & kind=c_int))
+          btmp25_ = x
+          call change(btmp24_)
+          btmp26_ = btmp24_
+      call dtrsm('L', 'U', 'N', 'N', int(2, kind=c_int), int(2, kind=c_int), 1.0_c_double, btmp25_, int(2, kind=c_int), btmp26_, int(2,&
+      & kind=c_int))
+          out_ = reshape([btmp4_, btmp18_, btmp23_, btmp26_], [int(2), int(8)])
+        end block
+      
+        contains
+          subroutine change(res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            real(c_double), intent(out) :: res(:, :)
+      
+            x(1_c_int, 1_c_int) = (x(1_c_int, 1_c_int) + 1.0_c_double)
+            res = x
+          end subroutine
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        double* const x__,
+        double* const out___,
+        char* quickr_err_msg);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        x = Rf_duplicate(x);
+        SETCAR(_args, x);
+        double* const x__ = REAL(x);
+        const int* const x__dim_ = ({
+        SEXP dim_ = Rf_getAttrib(x, R_DimSymbol);
+        if (Rf_length(dim_) != 2) Rf_error(
+          "x must be a 2D-array, but length(dim(x)) is %i",
+          (int) Rf_length(dim_));
+        INTEGER(dim_);});
+        const int x__dim_1_ = x__dim_[0];
+        const int x__dim_2_ = x__dim_[1];
+        
+        if (x__dim_1_ != 2)
+          Rf_error("dim(x)[1] must be 2, not %0.f",
+                    (double)x__dim_1_);
+        if (x__dim_2_ != 2)
+          Rf_error("dim(x)[2] must be 2, not %0.f",
+                    (double)x__dim_2_);
+        const R_xlen_t out___len_ = (2) * (8);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        {
+          const SEXP _dim_sexp = PROTECT(Rf_allocVector(INTSXP, 2));
+          int* const _dim = INTEGER(_dim_sexp);
+          _dim[0] = 2;
+          _dim[1] = 8;
+          Rf_dimgets(out_, _dim_sexp);
+        }
+        
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
+        fn(x__, out___, quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
+        
+        UNPROTECT(2);
+        return out_;
+      }
+
 # outer products preserve an input across a call
 
     Code
