@@ -310,49 +310,6 @@ can_use_output <- function(
   !output_name %in% disallowed
 }
 
-# Locals written only through BLAS/LAPACK can allocate after its guards.
-# The manifest retains prologue allocation if ordinary assignments also
-# write this local; their shape checks and scalar fills require storage.
-allocate_reusable_local_output_at_point <- function(dest, scope, hoist) {
-  stopifnot(inherits(dest, Variable), inherits(scope, "quickr_scope"))
-  assert_hoist_env(hoist)
-
-  if (
-    !identical(scope_kind(scope), "subroutine") ||
-      isTRUE(dest@is_external) ||
-      !is.na(var_element_count(dest)) ||
-      !subroutine_local_allocatable(dest, scope)
-  ) {
-    return(invisible(dest))
-  }
-
-  return_names <- scope_get(scope, "return_names", character()) %||%
-    character()
-  return_fortran_names <- vapply(
-    return_names,
-    fortranize_name,
-    character(1L)
-  )
-  if (tolower(dest@name) %in% tolower(return_fortran_names)) {
-    return(invisible(dest))
-  }
-
-  point_allocated <- scope_get(
-    scope,
-    "point_allocated_local_names",
-    character()
-  )
-  scope_set(
-    scope,
-    "point_allocated_local_names",
-    unique(c(point_allocated, dest@name))
-  )
-  hoist$emit(glue(
-    "if (.not. allocated({dest@name})) allocate({dest@name}({dims2f(dest@dims, scope)}))"
-  ))
-  invisible(dest)
-}
-
 # Resolve where a BLAS/LAPACK emitter writes its result: the assignment
 # destination when can_use_output() allows it, otherwise a hoisted
 # temporary declared with the expected dims. Returns list(var, name,
@@ -398,17 +355,7 @@ resolve_blas_output <- function(
         logical_is_c_int = logical_is_c_int
       )
   ) {
-    # Keep existing prologue allocations when enabling symbolic reuse. A local
-    # already allocated at BLAS statements may still be unallocated after an
-    # untaken branch; allocate it before asking SIZE() for its stored extents.
-    point_allocated <- scope_get(
-      scope,
-      "point_allocated_local_names",
-      character()
-    )
-    if ((at_point && !length(shape_checks)) || dest@name %in% point_allocated) {
-      allocate_reusable_local_output_at_point(dest, scope, hoist)
-    }
+    allocate_blas_local(dest, scope, hoist, at_point && !length(shape_checks))
     for (condition in shape_checks) {
       emit_quickr_error_if(
         condition,

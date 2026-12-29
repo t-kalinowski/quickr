@@ -78,31 +78,6 @@ allocate_deferred_fill <- function(target, value, hoist, scope) {
   ))
 }
 
-# Ordinary writers rely on storage provided by the subroutine prologue.
-# Record this independently of point allocation so a later conditional
-# BLAS/LAPACK write cannot suppress an earlier initializer's allocation.
-require_local_assignment_allocation <- function(name, scope) {
-  var <- get0(name, scope, inherits = FALSE)
-  if (
-    !identical(scope_kind(scope), "subroutine") ||
-      !inherits(var, Variable) ||
-      var@is_external
-  ) {
-    return(invisible())
-  }
-  ordinary_assignments <- scope_get(
-    scope,
-    "ordinary_local_assignment_names",
-    character()
-  )
-  scope_set(
-    scope,
-    "ordinary_local_assignment_names",
-    unique(c(ordinary_assignments, var@name))
-  )
-  invisible()
-}
-
 register_r2f_handler(
   "<-",
   function(args, scope, ..., hoist = NULL) {
@@ -166,7 +141,7 @@ register_r2f_handler(
         ...,
         hoist = hoist
       )
-      require_local_assignment_allocation(name, scope)
+      record_ordinary_assignment(name, scope)
       return(out)
     }
 
@@ -174,7 +149,7 @@ register_r2f_handler(
     if (is_sapply_call(rhs)) {
       parallel <- take_parallel(hoist)
       out <- compile_sapply_assignment(name, rhs, scope, hoist, parallel)
-      require_local_assignment_allocation(name, scope)
+      record_ordinary_assignment(name, scope)
       return(out)
     }
 
@@ -201,7 +176,7 @@ register_r2f_handler(
       # The child infers mode and dimensions while recursively translating its
       # operands. Reserve only the destination name here.
       var <- Variable(name = fortran_name, r_name = name)
-      var@is_return <- name %in% scope_get(scope, "return_names", character())
+      var@is_return <- name %in% scope_state(scope)$return_names
     }
 
     if (existing_binding) {
@@ -305,7 +280,7 @@ register_r2f_handler(
     if (inherits(value, Fortran) && isTRUE(value@writes_to_dest)) {
       Fortran("")
     } else {
-      require_local_assignment_allocation(name, scope)
+      record_ordinary_assignment(name, scope)
       Fortran(glue("{var@name} = {value}"))
     }
   }

@@ -62,10 +62,10 @@ new_fortran_subroutine <- function(
 
   uses_errors <- scope_uses_errors(scope)
   uses_openmp <- scope_uses_openmp(scope)
-  manifest <- r2f.scope(scope, include_errors = uses_errors)
-  local_allocs <- attr(manifest, "local_allocations", exact = TRUE) %||%
-    character()
-  fsub_arg_names <- attr(manifest, "signature", TRUE)
+  manifest <- subroutine_manifest(scope, include_errors = uses_errors)
+  declarations <- manifest$declarations
+  local_allocs <- manifest$local_allocations
+  fsub_arg_names <- manifest$signature
 
   internal_procs <- scope_state(scope)$internal_procs
   contains_entries <- c(
@@ -116,7 +116,7 @@ new_fortran_subroutine <- function(
       '
     )
 
-    manifest <- str_flatten_lines(manifest, "", rng_interface)
+    declarations <- str_flatten_lines(declarations, "", rng_interface)
   }
   subroutine <- glue(
     "
@@ -124,7 +124,7 @@ subroutine {name}({str_flatten_commas(fsub_arg_names)}) {fortran_bind_clause(nam
   use iso_c_binding, only: {str_flatten_commas(used_iso_bindings)}
   implicit none
 
-{indent(manifest)}
+{indent(declarations)}
 
 {body_section}
 end subroutine

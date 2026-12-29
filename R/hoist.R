@@ -39,7 +39,7 @@ new_hoist <- function(scope, defer_errors = scope_state(scope)$defer_errors) {
 
   render_block <- function(stmts) {
     vars <- scope_vars(block_scope)
-    decls <- emit_decls(vars, block_scope)
+    decls <- emit_local_decls(vars, block_scope)
     prologue <- keep(vars, \(var) !var@name %in% point_allocated)
     allocs <- block_tmp_allocation_lines(prologue, block_scope)
     emit_block(decls, c(allocs, stmts))

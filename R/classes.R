@@ -144,10 +144,6 @@ Variable := new_class(
       }
     ),
 
-    # TRUE when the variable is available via host association and should not
-    # be redeclared in the local scope.
-    host_associated = prop_bool,
-
     # When set, references to this variable should treat the named dummy
     # argument as an optional input (e.g., is.null() -> .not. present()).
     optional_dummy = prop_optional_string,

@@ -1,31 +1,10 @@
-# Scope helpers.
-#
-# quickr scopes are environments with reference semantics. Historically, we
-# stored a lot of mutable state in ad-hoc env attributes and accessed it via a
-# custom `@.quickr_scope` method, which can be confused with S7 `@` property
-# access. These helpers make scope state access explicit and grep-able.
-
+# Keep compiler state out of the environment used to resolve R bindings.
+# Use named fields internally. The scope's @ methods provide inspection.
 scope_state <- function(scope) {
   stopifnot(inherits(scope, "quickr_scope"))
   st <- attr(scope, "state", exact = TRUE)
   stopifnot(is.environment(st))
   st
-}
-
-scope_get <- function(scope, name, default = NULL) {
-  stopifnot(inherits(scope, "quickr_scope"), is_string(name))
-  st <- scope_state(scope)
-  if (!exists(name, envir = st, inherits = FALSE)) {
-    return(default)
-  }
-  get(name, envir = st, inherits = FALSE)
-}
-
-scope_set <- function(scope, name, value) {
-  stopifnot(inherits(scope, "quickr_scope"), is_string(name))
-  st <- scope_state(scope)
-  assign(name, value, envir = st)
-  invisible(scope)
 }
 
 scope_kind <- function(scope) {

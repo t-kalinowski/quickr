@@ -394,36 +394,28 @@ closure_declarations <- function(
   } else {
     setNames(list(proc_scope[[res_name]]), res_name)
   }
-  vars_declared <- c(vars_formals, out_arg, locals)
-
-  formals_intents <- rep(list("intent(in)"), length(vars_formals))
-  names(formals_intents) <- names(vars_formals)
-  for (nm in optional_args) {
-    formals_intents[[nm]] <- "intent(in), optional"
-  }
-
+  dummy_args <- c(vars_formals, out_arg)
   decls <- c(
-    emit_decls(
-      vars_formals,
-      formal_scope,
-      intents = formals_intents,
-      assumed_shape = TRUE,
-      allow_allocatable = FALSE
-    ),
-    if (!is.null(res_name)) {
-      emit_decls(
-        out_arg,
+    map_chr(names(dummy_args), function(name) {
+      intent <- if (identical(name, res_name)) {
+        "intent(out)"
+      } else if (name %in% optional_args) {
+        "intent(in), optional"
+      } else {
+        "intent(in)"
+      }
+      emit_decl_line(
+        dummy_args[[name]],
         formal_scope,
-        intents = list("intent(out)"),
-        assumed_shape = TRUE,
-        allow_allocatable = FALSE
+        intent,
+        shape = "assumed"
       )
-    },
-    if (length(locals)) emit_decls(locals, proc_scope) else character()
+    }),
+    emit_local_decls(locals, proc_scope)
   )
   list(
     args = c(map_chr(vars_formals, \(var) var@name), res_name),
-    vars = vars_declared,
+    vars = c(dummy_args, locals),
     code = decls,
     local_bindings = unlist(lapply(locals, \(var) var@r_name))
   )
