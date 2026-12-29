@@ -72,6 +72,33 @@ allocate_deferred_fill <- function(target, value, hoist, scope) {
   ))
 }
 
+new_assignment_target <- function(name, scope) {
+  native <- assignment_fortran_name(name, scope)
+  scope_reserve_fortran_name(scope, native)
+  Variable(
+    name = native,
+    r_name = name,
+    is_return = name %in% scope_state(scope)$return_names
+  )
+}
+
+# Direct calls and callbacks can infer their result from the procedure body.
+# The result dummy has its own name and no caller binding or alias metadata.
+assignment_result <- function(target, dims = target@dims) {
+  Variable(
+    mode = target@mode,
+    dims = dims,
+    is_return = target@is_return,
+    logical_as_int = logical_as_int(target)
+  )
+}
+
+finish_assignment <- function(target, code, scope) {
+  scope[[target@r_name]] <- target
+  record_ordinary_assignment(target, scope)
+  Fortran(code)
+}
+
 register_r2f_handler(
   "<-",
   function(args, scope, ..., hoist = NULL) {
@@ -126,33 +153,12 @@ register_r2f_handler(
       return(Fortran(""))
     }
 
-    # Local closure call: `x <- f(...)` where `f <- function(...) ...` in scope.
     closure <- if (is.call(rhs) && is.symbol(rhs[[1L]])) {
       resolve_local_closure(rhs[[1L]], scope)
     }
-    if (!is.null(closure)) {
-      out <- compile_closure_call_assignment(
-        name,
-        rhs,
-        closure,
-        scope,
-        ...,
-        hoist = hoist
-      )
-      record_ordinary_assignment(name, scope)
-      return(out)
-    }
-
-    # Targeted higher-order lowering: `out <- sapply(seq_along(x), f)`
-    if (is_sapply_call(rhs)) {
-      parallel <- take_parallel(hoist)
-      out <- compile_sapply_assignment(name, rhs, scope, hoist, parallel)
-      record_ordinary_assignment(name, scope)
-      return(out)
-    }
-
+    # An SVD binds a set of components rather than a single variable.
     rhs_unwrapped <- unwrap_parens(rhs)
-    if (is_call(rhs_unwrapped, "svd")) {
+    if (is.null(closure) && is_call(rhs_unwrapped, "svd")) {
       return(compile_svd_assignment(
         name,
         rhs_unwrapped,
@@ -162,83 +168,59 @@ register_r2f_handler(
       ))
     }
 
-    dest_allowed <- dest_supported_for_call(rhs)
-
-    # If target already exists (declared), thread destination hint to a single BLAS-capable child
+    # Resolve <- in this frame. A formal or capture in an enclosing
+    # frame stays visible to the RHS until the local binding is installed.
     var <- get0(name, scope, inherits = FALSE)
-    existing_binding <- !is.null(var) && inherits(var, Variable)
-    fortran_name <- NULL
-    if (!existing_binding && dest_allowed) {
-      fortran_name <- assignment_fortran_name(name, scope)
-      scope_reserve_fortran_name(scope, fortran_name)
-      # The child infers mode and dimensions while recursively translating its
-      # operands. Reserve only the destination name here.
-      var <- Variable(name = fortran_name, r_name = name)
-      var@is_return <- name %in% scope_state(scope)$return_names
-    }
-
+    existing_binding <- inherits(var, Variable)
     if (existing_binding) {
-      value <- if (dest_allowed) {
-        lower_r2f_operand_in_order(rhs, scope, ..., hoist = hoist, dest = var)
-      } else {
-        lower_r2f_operand_in_order(rhs, scope, ..., hoist = hoist)
-      }
-    } else if (dest_allowed) {
-      value <- r2f(rhs, scope, ..., hoist = hoist, dest = var)
+      var@modified <- TRUE
+      var@r_name <- name
     } else {
-      value <- r2f(rhs, scope, ..., hoist = hoist)
+      var <- new_assignment_target(name, scope)
     }
 
-    # immutable / copy-on-modify usage of Variable()
-    if (!existing_binding) {
-      # The var does not exist -> this is a binding to a new symbol
-      # Create a fresh Variable carrying only mode/dims and a new name.
-      if (inherits(value, Fortran) && is.null(value@value)) {
-        stop(
-          "cannot assign `",
-          deparse1(rhs),
-          "`: expression does not produce a value",
-          call. = FALSE
-        )
-      }
-      src <- value@value
-      var <- if (value@writes_to_dest) {
-        src
-      } else {
-        Variable(src@mode, src@dims, input_shape = src@input_shape)
-      }
-      if (
-        inherits(value, Fortran) &&
-          inherits(value@value, Variable) &&
-          identical(value@value@mode, "logical") &&
-          logical_as_int(value@value) &&
-          !isTRUE(value@logical_booleanized)
-      ) {
-        # Keep bind(c) logicals as integer storage when the RHS is an
-        # integer-backed expression (e.g. rev(x) for external logicals).
-        var@logical_as_int <- TRUE
-      }
-      if (is.null(fortran_name)) {
-        fortran_name <- assignment_fortran_name(name, scope)
-      }
-      var@r_name <- name
-      var@name <- fortran_name
-      # keep a reference to the R expression assigned, if available
-      var@r <- value@r
-      scope[[name]] <- var
+    if (!is.null(closure)) {
+      return(compile_closure_call_assignment(
+        var,
+        rhs,
+        closure,
+        scope,
+        ...,
+        hoist = hoist
+      ))
+    }
+    if (is_sapply_call(rhs)) {
+      parallel <- take_parallel(hoist)
+      return(compile_sapply_assignment(var, rhs, scope, hoist, parallel))
+    }
+
+    lower <- if (existing_binding) lower_r2f_operand_in_order else r2f
+    value <- if (dest_supported_for_call(rhs)) {
+      lower(rhs, scope, ..., hoist = hoist, dest = var)
     } else {
-      # The var already exists, this assignment is a modification / reassignment
-      if (is.null(var@r_name)) {
-        var@r_name <- name
-      }
-      if (
-        is.null(var@mode) &&
-          inherits(value@value, Variable) &&
-          !is.null(value@value@mode)
-      ) {
-        var@mode <- value@value@mode
-        var@dims <- value@value@dims
-      }
+      lower(rhs, scope, ..., hoist = hoist)
+    }
+
+    if (is.null(value@value)) {
+      stop(
+        "cannot assign `",
+        deparse1(rhs),
+        "`: expression does not produce a value",
+        call. = FALSE
+      )
+    }
+    if (is.null(var@mode)) {
+      var@mode <- value@value@mode
+      var@dims <- value@value@dims
+    }
+    if (!existing_binding) {
+      var@input_shape <- value@value@input_shape
+      # An integer-backed logical expression such as rev(x) retains its
+      # representation. A logical read of the same input has been converted.
+      var@logical_as_int <- logical_as_int(value@value) &&
+        !value@logical_booleanized
+      var@r <- value@r
+    } else {
       check_reassignment_narrowing(name, var, value@value)
       # A length-one vector still supplies a shape for a deferred vector;
       # its scalar ABI representation does not mean scalar rebinding here.
@@ -267,20 +249,14 @@ register_r2f_handler(
         value@scalar_fill <- TRUE
         allocate_deferred_fill(var, value, hoist, scope)
       }
-      var@modified <- TRUE
-      # could probably drop this @modified property, and instead track
-      # if the var populated by declare is identical at the end (e.g., perhaps by
-      # address, or by attaching a unique id to each var, or ???)
-      assign(name, var, scope)
     }
 
-    # If child consumed destination (e.g., BLAS wrote directly into LHS), skip assignment
-    if (inherits(value, Fortran) && isTRUE(value@writes_to_dest)) {
-      Fortran("")
-    } else {
-      record_ordinary_assignment(name, scope)
-      Fortran(glue("{var@name} = {value}"))
+    if (value@writes_to_dest) {
+      # A direct matrix writer owns its allocation and shape checks.
+      scope[[name]] <- var
+      return(Fortran(""))
     }
+    finish_assignment(var, glue("{var@name} = {value}"), scope)
   }
 )
 

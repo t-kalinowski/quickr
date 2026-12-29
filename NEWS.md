@@ -1,5 +1,9 @@
 # quickr (development version)
 
+- Assigning a local call or `sapply()` result to a closure formal now creates
+  a local binding. Previously, `v <- inc(v)` could try to overwrite the
+  read-only argument and fail to compile.
+
 - Parentheses now preserve logical values and direct matrix writes.
   For example, `!(x)` compiles for a logical input, and `out <- (crossprod(x))`
   avoids an extra assignment to `out`.

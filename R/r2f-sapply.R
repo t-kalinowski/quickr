@@ -3,13 +3,14 @@
 is_sapply_call <- function(x) is.call(x) && identical(x[[1L]], quote(sapply))
 
 compile_sapply_assignment <- function(
-  out_name,
+  out_var,
   call_expr,
   scope,
   hoist,
   parallel = NULL
 ) {
-  stopifnot(is_string(out_name), is_sapply_call(call_expr))
+  stopifnot(is_sapply_call(call_expr))
+  out_name <- out_var@r_name
   args <- as.list(call_expr)[-1L]
   if (length(args) < 2L) {
     stop("sapply() requires at least 2 arguments")
@@ -28,8 +29,7 @@ compile_sapply_assignment <- function(
     }
   }
 
-  out_var <- get0(out_name, scope)
-  target_exists <- inherits(out_var, Variable)
+  target_exists <- !is.null(out_var@mode)
   if (target_exists) {
     if (out_var@rank < 1L) {
       stop("sapply() output must be an array: ", out_name)
@@ -106,20 +106,11 @@ compile_sapply_assignment <- function(
     )
     names(formal_vars) <- formal_names
   }
-  res_var <- if (target_exists) {
-    res_dims <- if (out_var@rank == 1L) {
-      NULL
-    } else {
-      out_var@dims[seq_len(out_var@rank - 1L)]
-    }
-    res_out <- Variable(mode = out_var@mode, dims = res_dims)
-    if (logical_as_int(out_var)) {
-      res_out@logical_as_int <- TRUE
-    }
-    res_out
-  } else {
-    Variable(is_return = out_name %in% scope_state(scope)$return_names)
+  # One callback supplies a single slice along the last output axis.
+  res_dims <- if (out_var@rank > 1L) {
+    out_var@dims[seq_len(out_var@rank - 1L)]
   }
+  res_var <- assignment_result(out_var, res_dims)
 
   proc <- compile_internal_subroutine(
     proc_name,
@@ -154,11 +145,9 @@ compile_sapply_assignment <- function(
     } else {
       c(res_var@dims, list(iterable_len_expr))
     }
-    out_var <- Variable(mode = res_var@mode, dims = out_dims, name = out_name)
-    if (logical_as_int(res_var)) {
-      out_var@logical_as_int <- TRUE
-    }
-    scope[[out_name]] <- out_var
+    out_var@mode <- res_var@mode
+    out_var@dims <- out_dims
+    out_var@logical_as_int <- res_var@logical_as_int
   }
 
   if (!index_iterable) {
@@ -182,7 +171,7 @@ compile_sapply_assignment <- function(
 
   proc <- scope_register_call(scope, proc)
 
-  out_target <- out_name
+  out_target <- out_var@name
   post_stmts <- character()
   if (out_name %in% all.vars(body(closure_obj@fun), functions = FALSE)) {
     tmp_out <- hoist$declare_tmp(
@@ -191,7 +180,7 @@ compile_sapply_assignment <- function(
       logical_as_int = logical_as_int(out_var)
     )
     out_target <- tmp_out@name
-    post_stmts <- glue("{out_name} = {out_target}")
+    post_stmts <- glue("{out_var@name} = {out_target}")
   }
 
   idx <- scope_unique_var(scope, "integer")
@@ -243,9 +232,6 @@ compile_sapply_assignment <- function(
     res_target
   ))
 
-  out_var@modified <- TRUE
-  scope[[out_name]] <- out_var
-
   directives <- openmp_directives(parallel)
   if (!is.null(parallel)) {
     scope_mark_uses_openmp(scope)
@@ -265,7 +251,7 @@ compile_sapply_assignment <- function(
     if (!index_iterable) iterable_tmp_assign else NULL,
     str_flatten_lines(directives$prefix, loop_header)
   )
-  Fortran(glue(
+  code <- glue(
     "
     {prefix}
       call {proc$name}({call_args})
@@ -275,5 +261,6 @@ compile_sapply_assignment <- function(
     {error_check_after}
     {str_flatten_lines(post_stmts)}
     "
-  ))
+  )
+  finish_assignment(out_var, code, scope)
 }
