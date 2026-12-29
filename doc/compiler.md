@@ -105,6 +105,12 @@ If `x` has three elements, `x <- double(length(x) + 1L)` saves the new length of
 
 For `saved <- double(length(x))`, the [constructor](../R/r2f-constructors.R) supplies the statement context to [`r2size()`](../R/sizes.R) because the size expression itself reads `x`. The [storage inquiry](../R/scope-helpers.R) carries `at_use = TRUE` when it depends on a pointer that the statement must first associate. [Allocation](../R/storage.R) waits until that read. A later `length(saved)` uses the storage of `saved` even if `x` has changed again.
 
+### A scalar count inside a closure
+
+Consider `if (flag) k <- 3L`, then `k <<- 9L`, then `y <- integer(k)`. The constructor reads the scalar through the current binding. The array has three elements if the first assignment ran and nine otherwise. A write at the end of a loop can also change the count on the next iteration. [`size_available_on_entry()`](../R/sizes.R) decides whether the declaration can use an unchanged input or initializer. When it cannot, the writer uses the scalar at the statement.
+
+For `make <- function(n) integer(n)`, the caller of `make(k)` can supply the size from `k`. The [call site](../R/r2f-closures.R) and [declaration emitter](../R/manifest.R) both use `declared_dim()` to follow stored dimensions back to a visible source. A closure can pass `y` to another function, which can use the allocated array’s dimensions. If the caller has to allocate a return value using a count computed only inside the callee, translation stops. Compare the [scalar and array results](../tests/testthat/_snaps/closure-bindings.md).
+
 ### A call with a destination
 
 When `x` is already local, `x <- f(x)` reads and replaces the same binding. `assignment_output()` compares the target with the arguments and the procedure's captured reads and writes. The [direct call](../R/r2f-closures.R) writes a temporary and checks for errors before copying back. The same rule protects `x <- sapply(seq_along(x), function(i) backwards(i))` if `backwards()` reads `x`. The [generated loop](../tests/testthat/_snaps/sapply-iterable-copy.md) finishes every iteration before replacing `x`.
@@ -124,6 +130,8 @@ For `step <- function() x + 1`, compare `x <- step()` and `x <- (step())`. The d
 A nested procedure can forward these dimensions to its caller. At the outermost call the expression keeps the declared dimensions for output arguments and prologue allocations. They must be valid before local arrays exist.
 
 A deferred scalar fill has a separate rule. Both `<-` and `<<-` use [`prepare_reassignment()`](../R/r2f-assign.R) to evaluate the scalar and preserve any needed extent before a resize that might discard the source. Compare the [conditional writes](../tests/testthat/_snaps/codegen-conditionals.md) and [captured fills](../tests/testthat/_snaps/constructor-scalar-fill.md).
+
+An earlier assignment may never run. For `if (flag) y <- double(length(x))` followed by another fill, [`is_deferred_local()`](../R/sizes.R) tells both the declaration and the second writer that storage can depend on the statement. A whole-array assignment can allocate implicitly. A scalar fill, call or callback must supply its own dimensions before writing. For a local declared with an `NA` axis, [`iterable_storage_view()`](../R/r2f-iterables-helpers.R) gives `sapply(y, f)` and `sapply(seq_along(y), g)` the same stored length.
 
 ## Checking a change
 
