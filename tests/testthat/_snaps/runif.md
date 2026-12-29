@@ -831,8 +831,8 @@
         ! locals
         integer(c_int) :: tmp1_
         integer(c_int) :: tmp2_
-        integer(c_int) :: i
         integer(c_int) :: tmp3_
+        integer(c_int) :: i
         integer(c_int) :: tmp4_
         ! manifest end
       

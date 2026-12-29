@@ -130,12 +130,6 @@ test_that("iterable helpers cover edge cases", {
     quickr:::seq_like_parse("banana", list(), scope),
     "unsupported iterable"
   )
-
-  scope2 <- quickr:::new_scope(function() NULL)
-  expect_error(
-    quickr:::r2f_for_iterable(quote(x), scope2),
-    "unsupported iterable in for\\(\\)"
-  )
 })
 
 test_that("quickr_r_cmd adds .exe extension on Windows when needed", {

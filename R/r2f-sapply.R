@@ -62,10 +62,11 @@ compile_sapply_assignment <- function(
   }
 
   seq_call_unwrapped <- unwrap_parens(seq_call)
-  index_iterable <- (is_call(seq_call_unwrapped, "seq_len") ||
-    is_call(seq_call_unwrapped, "seq_along")) &&
-    is.null(resolve_local_closure(seq_call_unwrapped[[1L]], scope))
-
+  index_iterable <- is_builtin_call(
+    seq_call_unwrapped,
+    c("seq_len", "seq_along"),
+    scope
+  )
   iterable_storage <- NULL
   iterable_tmp_assign <- NULL
   iterable_value <- NULL

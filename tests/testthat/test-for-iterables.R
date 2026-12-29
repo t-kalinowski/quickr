@@ -343,3 +343,45 @@ test_that("unbraced for() bodies keep hoisted setup inside value loops", {
     c(1L, 3L, 5L)
   )
 })
+
+test_that("a reversed local sequence is evaluated once for the loop", {
+  fn <- function(n) {
+    declare(type(n = integer(1)))
+    calls <- 0L
+    seq_len <- function(z) {
+      calls <<- calls + 1L
+      c(4L, 5L, 6L)
+    }
+    a <- 0L
+    for (i in rev((seq_len(n)))) {
+      a <- 10L * a + i
+    }
+    list(a, calls)
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, 3L)
+})
+
+test_that("forward loops and local rev use the returned values", {
+  forward <- function(n) {
+    declare(type(n = integer(1)))
+    seq_len <- function(z) c(4L, 5L, 6L)
+    a <- 0L
+    for (i in seq_len(n)) {
+      a <- 10L * a + i
+    }
+    a
+  }
+  identity <- function(x) {
+    declare(type(x = integer(n)))
+    rev <- function(y) y
+    a <- 0L
+    for (i in rev(x)) {
+      a <- 10L * a + i
+    }
+    a
+  }
+  expect_translation_snapshots(forward)
+  expect_quick_identical(identity, 1:3, integer())
+  expect_quick_identical(forward, 3L)
+})

@@ -1,5 +1,9 @@
 # quickr (development version)
 
+- A `for` loop now calls local sequence functions such as `seq_len` and
+  `rev` once and iterates over the values they return. This also works
+  for `rev(seq_len(n))` with a local `seq_len`.
+
 - In `t(x) %*% b`, a local function named `t` now supplies the left operand.
   Previously quickr could transpose `x` without calling the function.
 
