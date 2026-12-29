@@ -104,13 +104,14 @@ lower_loop_body <- function(body, scope, ..., parallel) {
   state <- scope_state(scope)
   if (!is.null(parallel)) {
     parent <- state$openmp
-    state$openmp <- list(private = character())
+    state$openmp <- list(private = character(), captures = list())
     on.exit(state$openmp <- parent)
   }
   result <- scope_capture_writes(scope, compile_statement(body, scope, ...))
   list(
     code = result$value,
     private = state$openmp$private,
+    captures = state$openmp$captures,
     writes = result$writes
   )
 }
@@ -156,7 +157,7 @@ compile_for_body <- function(
   }
   list(
     body = lowered$code,
-    directives = openmp_directives(parallel, private),
+    directives = openmp_directives(parallel, private, lowered$captures),
     error_check_after = error_check_after
   )
 }
@@ -245,7 +246,7 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
       loop_var = var
     )
     loop_stmts <- str_flatten_lines(
-      glue("{var_name} = {element_expr}"),
+      local_write(loop_var, glue("{var_name} = {element_expr}"), scope),
       compiled$body
     )
 
@@ -266,7 +267,13 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
   }
 
   # Index iteration: `for (i in 1:n) { ... }`
-  loop_var <- Variable(mode = "integer", name = var_name)
+  loop_var <- if (
+    inherits(existing, Variable) && !is.null(existing@capture_storage)
+  ) {
+    existing
+  } else {
+    Variable(mode = "integer", name = var_name)
+  }
   scope[[var]] <- loop_var
 
   # Fortran advances a DO variable once more after the final iteration and
@@ -293,7 +300,10 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
     loop_var = var
   )
   loop_body <- if (is.null(parallel)) {
-    str_flatten_lines(glue("{var_name} = {index@name}"), compiled$body)
+    str_flatten_lines(
+      local_write(loop_var, glue("{var_name} = {index@name}"), scope),
+      compiled$body
+    )
   } else {
     compiled$body
   }

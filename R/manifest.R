@@ -123,7 +123,13 @@ emit_local_decls <- function(vars, scope) {
     } else {
       "explicit"
     }
-    emit_decl_line(var, scope, shape = shape)
+    if (is.null(var@capture_storage)) {
+      return(emit_decl_line(var, scope, shape = shape))
+    }
+    pointer <- if (passes_as_scalar(var)) "pointer" else "pointer, contiguous"
+    local <- emit_decl_line(var, scope, pointer, "assumed")
+    var@name <- var@capture_storage
+    str_flatten_lines(local, emit_decl_line(var, scope, "target", shape))
   })
 }
 
@@ -195,11 +201,17 @@ subroutine_manifest <- function(scope, returns) {
 
   vars <- lapply(bindings, subroutine_declaration, scope, inputs, outputs)
   declarations <- map_chr(vars, \(var) var$code)
+  # Only emitted procedures can take a pointer to a host binding.
+  procedures <- unlist(scope_state(scope)$internal_procs, recursive = FALSE)
+  targets <- unique(unlist(lapply(procedures, `[[`, "targets")))
   sections <- compact(list(
     sizes = sizes,
     error = if (include_errors) quickr_error_manifest_lines(),
     args = declarations[names(args)],
-    locals = declarations[setdiff(names(vars), names(args))]
+    locals = declarations[setdiff(names(vars), names(args))],
+    targets = if (length(targets)) {
+      glue("target :: {str_flatten_commas(targets)}")
+    }
   ))
   manifest <- imap(sections, \(lines, category) {
     str_flatten_lines(paste("!", category), lines)

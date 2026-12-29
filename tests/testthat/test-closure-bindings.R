@@ -103,9 +103,11 @@ test_that("a loop can edit its own copy of a captured array", {
   fn <- function(x) {
     declare(type(x = double(n)))
     edit <- function() {
-      x[1L] <<- 9
-      for (i in seq_along(x)) {
-        x[i] <- x[i] + 1
+      {
+        x[1L] <<- 9
+        for (i in seq_along(x)) {
+          x[i] <- x[i] + 1
+        }
       }
       x
     }
@@ -113,7 +115,70 @@ test_that("a loop can edit its own copy of a captured array", {
     list(x, y)
   }
   expect_translation_snapshots(fn)
+  expect_quick_identical(fn, 10, c(10, 20, 40))
+})
+
+test_that("an unconditional loop overwrite can change a capture's shape", {
+  fn <- function(x) {
+    declare(type(x = double(3)))
+    overwrite <- function() {
+      for (i in seq_len(1L)) {
+        x <- 1
+      }
+      x
+    }
+    overwrite()
+  }
+  expect_translation_snapshots(fn)
   expect_quick_identical(fn, c(10, 20, 40))
+})
+
+test_that("a fixed array supplies at least one iteration before a read", {
+  fn <- function(x) {
+    declare(type(x = double(3)))
+    last_value <- function() {
+      for (item in x) {
+        x <- item
+      }
+      x
+    }
+    last_index <- function(v) {
+      for (i in seq_along(v)) {
+        v <- i
+      }
+      v
+    }
+    value <- last_value()
+    index <- last_index(x)
+    list(value, index)
+  }
+  expect_quick_identical(fn, c(10, 20, 40))
+})
+
+test_that("a skipped write leaves the captured value available", {
+  fn <- function(x, indices) {
+    declare(type(x = double(1)), type(indices = integer(n)))
+    overwrite <- function() {
+      seq_len <- function(n) indices
+      for (i in seq_len(1L)) {
+        x <- 1
+      }
+      x
+    }
+    early <- function() {
+      for (i in 2L:1L) {
+        if (length(indices) == 0L) {
+          break
+        }
+        x <- 42
+      }
+      x
+    }
+    first <- overwrite()
+    second <- early()
+    list(first, second)
+  }
+  expect_quick_identical(fn, list(10, integer()), list(10, 1L))
 })
 
 test_that("initializing a capture keeps the parallel directive on its loop", {
@@ -129,4 +194,113 @@ test_that("initializing a capture keeps the parallel directive on its loop", {
     add()
   }
   expect_error(quick(fn), "shared scalar accumulator `total`", fixed = TRUE)
+})
+
+test_that("a capture follows host updates until the first local assignment", {
+  fn <- function(x, flag) {
+    declare(type(x = double(3)), type(flag = logical(1)))
+    edit <- function() {
+      if (flag) {
+        x[1L] <<- 9
+        for (i in seq_len(2L)) {
+          x[i] <- x[i] + 1
+        }
+      }
+      x[2L] <<- 8
+      x
+    }
+    y <- edit()
+    list(x, y)
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, list(c(1, 2, 3), TRUE), list(c(1, 2, 3), FALSE))
+})
+
+test_that("a loop source can change the capture before its first edit", {
+  fn <- function(x) {
+    declare(type(x = double(3)))
+    start <- function() {
+      x[1L] <<- 9
+      1L
+    }
+    edit <- function() {
+      for (i in seq_len(start())) {
+        x[i] <- x[i] + 1
+      }
+      x
+    }
+    y <- edit()
+    list(x, y)
+  }
+  expect_quick_identical(fn, c(1, 2, 3))
+})
+
+test_that("a local write changes which value a superassignment reads", {
+  fn <- function(x) {
+    declare(type(x = double(1)))
+    edit <- function() {
+      for (i in seq_len(3L)) {
+        x <<- x + 1
+        x <- x + 2
+      }
+      x
+    }
+    y <- edit()
+    list(x, y)
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, 10)
+})
+
+test_that("matrix products keep their input after a captured matrix becomes local", {
+  fn <- function(x) {
+    declare(type(x = double(2, 2)))
+    edit <- function() {
+      for (i in seq_len(2L)) {
+        x[1L, 1L] <<- 3
+        x <- x %*% x
+      }
+      x
+    }
+    y <- edit()
+    list(x, y)
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, matrix(as.double(1:4), 2))
+})
+
+test_that("a loop counter shadows a changing host only on the taken path", {
+  fn <- function(x, flag) {
+    declare(type(x = integer(1)), type(flag = logical(1)))
+    count <- function() {
+      if (flag) {
+        for (x in seq_len(3L)) {
+          y <- x
+        }
+      }
+      x <<- 9L
+      x
+    }
+    y <- count()
+    list(x, y)
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, list(10L, TRUE), list(10L, FALSE))
+})
+
+test_that("callback input storage uses the captured array's entry size", {
+  fn <- function(x, flag) {
+    declare(type(x = double(n)), type(flag = logical(1)))
+    edit <- function() {
+      if (flag) {
+        x <- sapply(x, function(a) a + 1)
+      }
+      x[1L] <<- 8
+      x
+    }
+    y <- edit()
+    list(x, y)
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, list(c(1, 2, 3), TRUE), list(c(1, 2, 3), FALSE))
 })

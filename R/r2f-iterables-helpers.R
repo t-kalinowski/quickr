@@ -482,14 +482,25 @@ check_subscript_range_bounds <- function(info, from, to, by_f, hoist, scope) {
 
 # Resolve the source before binding the loop variable. A builtin range
 # supplies bounds. A local call supplies values, even when named seq_len.
-lower_for_source <- function(original, scope, ..., hoist) {
+resolve_for_source <- function(original, scope) {
   source <- unwrap_parens(original)
   reverse <- FALSE
   while (is_builtin_call(source, "rev", scope) && length(source) == 2L) {
     reverse <- !reverse
     source <- unwrap_parens(source[[2L]])
   }
-  if (is_builtin_call(source, c(":", "seq", "seq_len", "seq_along"), scope)) {
+  ranges <- c(":", "seq", "seq_len", "seq_along")
+  kind <- if (is_builtin_call(source, ranges, scope)) {
+    as.character(source[[1L]])
+  } else {
+    "values"
+  }
+  list(source = source, reverse = reverse, kind = kind)
+}
+
+lower_for_source <- function(original, scope, ..., hoist) {
+  .[source, reverse, kind] <- resolve_for_source(original, scope)
+  if (kind != "values") {
     bounds <- r2f(
       source,
       scope,
