@@ -155,6 +155,30 @@ test_that("a fixed array supplies at least one iteration before a read", {
   expect_quick_identical(fn, c(10, 20, 40))
 })
 
+test_that("a host write and a single read leave the local shape independent", {
+  fn <- function(x) {
+    declare(type(x = double(3)))
+    edit <- function() {
+      for (i in 1L:2L) {
+        x[i] <<- 9
+        x <- 1
+      }
+      x
+    }
+    once <- function() {
+      for (i in seq_len(1L)) {
+        x <- sum(x)
+      }
+      x
+    }
+    value <- edit()
+    total <- once()
+    list(x, value, total)
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, c(1, 2, 3))
+})
+
 test_that("a skipped write leaves the captured value available", {
   fn <- function(x, indices) {
     declare(type(x = double(1)), type(indices = integer(n)))
@@ -303,4 +327,26 @@ test_that("callback input storage uses the captured array's entry size", {
   }
   expect_translation_snapshots(fn)
   expect_quick_identical(fn, list(c(1, 2, 3), TRUE), list(c(1, 2, 3), FALSE))
+})
+
+test_that("a conditional local cannot bypass a nearer enclosing argument", {
+  fn <- function(x, z, flag) {
+    declare(type(x = double(1)), type(z = double(1)), type(flag = logical(1)))
+    outer <- function(x) {
+      edit <- function() {
+        if (flag) {
+          x <- x + 1
+        }
+        x <<- 8
+        x
+      }
+      edit()
+    }
+    outer(z)
+  }
+  expect_error(
+    quick(fn),
+    "cannot capture `x` from an enclosing local closure",
+    fixed = TRUE
+  )
 })
