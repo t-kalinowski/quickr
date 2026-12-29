@@ -204,7 +204,7 @@ subroutine_manifest <- function(scope, returns) {
 
   vars <- lapply(bindings, subroutine_declaration, scope, inputs, outputs)
   declarations <- map_chr(vars, \(var) var$code)
-  # Only emitted procedures can take a pointer to a host binding.
+  # Emitted procedures can point at a host binding or alias it via a dummy.
   procedures <- unlist(scope_state(scope)$internal_procs, recursive = FALSE)
   targets <- unique(unlist(lapply(procedures, `[[`, "targets")))
   sections <- compact(list(

@@ -515,6 +515,26 @@ test_that("a whole-array write checks the current extent of a capture", {
   expect_quick_identical(fn, TRUE, FALSE)
 })
 
+test_that("a call reads its argument before the destination becomes local", {
+  fn <- function(x, flag) {
+    declare(type(x = double(1)), type(flag = logical(1)))
+    change <- function(value) {
+      x <<- 5
+      value
+    }
+    edit <- function() {
+      if (flag) {
+        x <- change(x)
+      }
+      x <<- 9
+      x
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, list(2, TRUE), list(2, FALSE))
+})
+
 test_that("calls size their output from the current local after a resize", {
   fn <- function(flag) {
     declare(type(flag = logical(1)), type(x = double(NA)))

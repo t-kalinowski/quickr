@@ -703,6 +703,13 @@ with `type(x = double(NA))` in the enclosing function, a call that resizes
 `x` also changes the length seen by the closure until it makes its own
 local copy.
 
+The right side of an assignment runs before the local binding changes.
+For example, let `change <- function(value) { x <<- 5; value }`. If
+`x <- change(x)` is the first local assignment to `x`, the bare argument
+still refers to the enclosing variable when `change` reads it. The result
+is 5. If an earlier assignment made `x` local, the call reads that local
+value instead.
+
 When a local call or an `sapply()` callback reads its destination, quickr
 keeps the old value available until the result is complete. For example,
 with `backwards <- function(i) x[length(x) - i + 1L]`, both

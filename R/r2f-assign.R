@@ -134,17 +134,33 @@ assignment_result <- function(target, dims = target@dims) {
 assignment_output <- function(target, scope, hoist, proc, arguments = list()) {
   binding <- list(scope = scope, name = target@r_name)
   accesses <- c(proc$host_reads, proc$host_writes, arguments)
-  if (!has_binding(accesses, binding)) {
+  if (is.null(target@capture_storage) && !has_binding(accesses, binding)) {
     return(list(name = target@name, post = ""))
   }
-  # Use the target's current storage after evaluating the arguments.
-  # A conditional capture may now refer to its own allocation.
+  # A bare argument can still see a host write during the call. Keep the
+  # destination on its current storage until the actual copy-back.
+  if (!has_binding(arguments, binding)) {
+    read_capture(target, scope, hoist)
+  }
   tmp <- hoist$declare_tmp_at_point(
     mode = target@mode,
     dims = storage_dimension_view(target)@dims,
     logical_as_int = logical_as_int(target)
   )
-  list(name = tmp@name, post = glue("{target@name} = {tmp@name}"))
+  list(name = tmp@name, post = assign_local_value(target, tmp@name, scope))
+}
+
+# A complete value can replace the private array directly. A broadcast
+# needs its existing shape, and parallel workers share one association.
+assign_local_value <- function(target, value, scope, fill = FALSE) {
+  storage <- target@capture_storage
+  if (!is.null(storage) && !fill && !scope_in_openmp(scope)) {
+    return(glue(
+      "{storage@name} = {value}
+       {target@name} => {storage@name}"
+    ))
+  }
+  local_write(target, glue("{target@name} = {value}"), scope)
 }
 
 finish_assignment <- function(target, code, scope) {
@@ -152,7 +168,7 @@ finish_assignment <- function(target, code, scope) {
   # even when a conditional matrix write was translated first.
   target@allocate_at_write <- FALSE
   scope[[target@r_name]] <- target
-  Fortran(local_write(target, code, scope))
+  Fortran(code)
 }
 
 register_r2f_handler(
@@ -286,7 +302,8 @@ register_r2f_handler(
       scope[[name]] <- var
       return(Fortran(""))
     }
-    finish_assignment(var, glue("{var@name} = {value}"), scope)
+    write <- assign_local_value(var, value, scope, value@scalar_fill)
+    finish_assignment(var, write, scope)
   }
 )
 
