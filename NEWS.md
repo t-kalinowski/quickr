@@ -1,5 +1,10 @@
 # quickr (development version)
 
+- Reads and replacements such as `x[(1L)]` and `x[i] <- v` now compile
+  when `x` has length one and `i` is a valid scalar index. Literal starts
+  of `seq()` and literal indices repeated a positive number of times by
+  `rep.int()` are checked against known extents.
+
 - Parentheses preserve the role of an index, including in
   `x[(rep.int(i, n))]`. Grouped ranges get the same checks as bare
   ranges. Pure nested selections such as `ifelse(x > 0, x, -x) + 1`

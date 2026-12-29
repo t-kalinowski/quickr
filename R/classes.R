@@ -108,8 +108,6 @@ Variable := new_class(
     # Compiler-created storage cannot be a target of a closure's <<-.
     is_temporary = prop_bool,
 
-    loop_is_singleton = prop_bool,
-
     r = new_property(NULL | class_language | class_atomic, setter = set_r),
 
     is_arg = prop_bool,
