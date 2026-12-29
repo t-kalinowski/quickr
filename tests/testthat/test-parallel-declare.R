@@ -1,5 +1,27 @@
 skip_on_cran()
 
+test_that("a parallel array edit takes one copy outside the loop", {
+  fn <- function(x, change) {
+    declare(type(x = double(n)), type(change = logical(1)))
+    edit <- function() {
+      declare(parallel())
+      for (i in seq_along(x)) {
+        if (change) {
+          x[i] <- x[i] + 1
+        }
+      }
+      x[1L] <<- 8
+      x
+    }
+    y <- edit()
+    list(x, y)
+  }
+  expect_translation_snapshots(fn)
+  skip_if_no_openmp()
+  x <- as.double(1:200)
+  expect_quick_identical(fn, list(x, TRUE), list(x, FALSE))
+})
+
 test_that("declare(parallel()) and declare(omp()) parallelize loops", {
   skip_if_no_openmp()
 

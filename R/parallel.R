@@ -15,6 +15,24 @@ register_openmp_private <- function(scope, name) {
   invisible()
 }
 
+# No worker may copy a whole array or switch its shared pointer. Prepare
+# the local once, then reduce whether any iteration actually wrote to it.
+# If none did and there was no earlier write, keep following the host.
+register_openmp_capture <- function(scope, var) {
+  state <- scope_state(scope)
+  local <- var@name
+  if (is.null(state$openmp$captures[[local]])) {
+    flag <- scope_unique_var(scope, "logical")@name
+    host <- scope_root(scope)[[var@r_name]]@name
+    state$openmp$captures[[local]] <- list(
+      flag = flag,
+      before = copy_capture(var, flag),
+      after = glue("if (.not. {flag}) {local} => {host}")
+    )
+  }
+  state$openmp$captures[[local]]$flag
+}
+
 # Save the entry bindings before translation adds or updates loop locals.
 openmp_entry_scalars <- function(body, loop_var, scope) {
   names <- setdiff(all.vars(body), loop_var)
@@ -177,17 +195,24 @@ openmp_parallel_do <- function(private = NULL) {
 
 openmp_parallel_end <- function() "!$omp end parallel do"
 
-openmp_directives <- function(parallel, private = NULL) {
+openmp_directives <- function(parallel, private = NULL, captures = NULL) {
   if (is.null(parallel)) {
     return(list(prefix = NULL, suffix = NULL))
   }
   if (!identical(parallel$backend, "omp")) {
     stop("unsupported parallel backend: ", parallel$backend, call. = FALSE)
   }
-  list(
-    prefix = openmp_parallel_do(private = private),
-    suffix = openmp_parallel_end()
-  )
+  prefix <- openmp_parallel_do(private = private)
+  suffix <- openmp_parallel_end()
+  if (length(captures)) {
+    flags <- str_flatten_commas(map_chr(captures, `[[`, "flag"))
+    prefix <- str_flatten_lines(
+      map_chr(captures, `[[`, "before"),
+      glue("{prefix} reduction(.or.: {flags})")
+    )
+    suffix <- str_flatten_lines(suffix, map_chr(captures, `[[`, "after"))
+  }
+  list(prefix = prefix, suffix = suffix)
 }
 
 openmp_fflags <- function() {

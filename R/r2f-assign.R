@@ -149,7 +149,7 @@ finish_assignment <- function(target, code, scope) {
   # even when a conditional matrix write was translated first.
   target@allocate_at_write <- FALSE
   scope[[target@r_name]] <- target
-  Fortran(local_write(target, code))
+  Fortran(local_write(target, code, scope))
 }
 
 register_r2f_handler(
@@ -334,7 +334,7 @@ compile_subset_assignment <- function(args, scope, ..., hoist, target) {
     value@value
   )
   code <- str_flatten_lines(lhs$pre, glue("{lhs$lhs} = {value}"), lhs$post)
-  Fortran(local_write(lhs$target, code))
+  Fortran(local_write(lhs$target, code, scope))
 }
 
 register_r2f_handler(

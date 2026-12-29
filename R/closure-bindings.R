@@ -154,21 +154,31 @@ bind_captures <- function(stmts, copies, scope) {
   list(stmts = stmts, inits = inits, targets = targets)
 }
 
-# Reads and writes use the same designator, including when checking for
-# an aliased destination. Detach only when the first write actually runs.
-local_write <- function(var, code) {
-  if (is.null(var@capture_storage)) {
-    return(code)
-  }
+copy_capture <- function(var, flag = NULL) {
   local <- var@name
   storage <- var@capture_storage
+  bound <- glue("associated({local}, {storage})")
+  # A parallel region needs the previous association when it exits.
   str_flatten_lines(
+    if (!is.null(flag)) glue("{flag} = {bound}"),
     glue(
-      "if (.not. associated({local}, {storage})) then
+      "if (.not. {flag %||% bound}) then
          {storage} = {local}
          {local} => {storage}
        end if"
-    ),
-    code
+    )
   )
+}
+
+# Reads and writes use the same designator, including when checking for
+# an aliased destination. Detach only when the first write actually runs.
+local_write <- function(var, code, scope) {
+  if (is.null(var@capture_storage)) {
+    return(code)
+  }
+  if (scope_in_openmp(scope)) {
+    flag <- register_openmp_capture(scope, var)
+    return(str_flatten_lines(glue("{flag} = .true."), code))
+  }
+  str_flatten_lines(copy_capture(var), code)
 }
