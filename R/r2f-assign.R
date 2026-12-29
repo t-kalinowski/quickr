@@ -101,9 +101,10 @@ assignment_output <- function(target, scope, hoist, proc, arguments = list()) {
   if (!has_binding(accesses, binding)) {
     return(list(name = target@name, post = ""))
   }
+  # The dimension variables may have changed since the target was allocated.
   tmp <- hoist$declare_tmp(
     mode = target@mode,
-    dims = target@dims,
+    dims = storage_dimension_view(target)@dims,
     logical_as_int = logical_as_int(target)
   )
   list(name = tmp@name, post = glue("{target@name} = {tmp@name}"))
