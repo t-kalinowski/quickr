@@ -50,6 +50,16 @@ allocate_deferred_fill <- function(target, value, hoist, scope) {
         )
       }
       expr <- dims2f(list(dim), scope)
+      # A storage inquiry such as length(out) must run before deallocation.
+      if (target@name %in% dimension_symbols(dim, include_storage = TRUE)) {
+        return(as.character(materialize_via_hoist(
+          expr,
+          "integer",
+          NULL,
+          hoist,
+          integer_kind = "c_ptrdiff_t"
+        )))
+      }
       if (nzchar(expr)) expr else "1"
     },
     character(1L)
@@ -70,6 +80,31 @@ allocate_deferred_fill <- function(target, value, hoist, scope) {
     if (.not. allocated({target@name})) allocate({target@name}({str_flatten_commas(dims)}))
     "
   ))
+}
+
+# Both <- and <<- can replace a deferred array with a new shape. The
+# caller resolves the binding and owns any update to its scope.
+prepare_reassignment <- function(name, target, value, scope, hoist) {
+  check_reassignment_narrowing(name, target, value@value)
+  deferred <- is_deferred_local(target)
+  # A length-one vector still supplies a shape for a deferred vector;
+  # its scalar ABI representation does not mean scalar rebinding here.
+  if (
+    deferred && passes_as_scalar(value@value) && target@rank == value@value@rank
+  ) {
+    value@scalar_fill <- TRUE
+  }
+  check_assignment_compatible(name, target, value, hoist, scope)
+  if (deferred && value@scalar_fill) {
+    # A fill such as matrix(sum(out), n, m) needs the old array.
+    scalar <- hoist_unless_name(
+      Fortran(as.character(value), Variable(value@value@mode)),
+      hoist
+    )
+    allocate_deferred_fill(target, value, hoist, scope)
+    S7_data(value) <- as.character(scalar)
+  }
+  value
 }
 
 new_assignment_target <- function(name, scope) {
@@ -238,34 +273,7 @@ register_r2f_handler(
         !value@logical_booleanized
       var@r <- value@r
     } else {
-      check_reassignment_narrowing(name, var, value@value)
-      # A length-one vector still supplies a shape for a deferred vector;
-      # its scalar ABI representation does not mean scalar rebinding here.
-      if (
-        is_deferred_local(var) &&
-          passes_as_scalar(value@value) &&
-          var@rank == value@value@rank
-      ) {
-        value@scalar_fill <- TRUE
-      }
-      check_assignment_compatible(
-        name,
-        var,
-        value,
-        hoist = hoist,
-        scope = scope
-      )
-      if (is_deferred_local(var) && value@scalar_fill) {
-        # The fill can read the old array (e.g. matrix(sum(out), n, m)).
-        # Evaluate that scalar before any deallocation, without an array copy.
-        scalar <- hoist_unless_name(
-          Fortran(as.character(value), Variable(value@value@mode)),
-          hoist
-        )
-        value <- Fortran(as.character(scalar), value@value)
-        value@scalar_fill <- TRUE
-        allocate_deferred_fill(var, value, hoist, scope)
-      }
+      value <- prepare_reassignment(name, var, value, scope, hoist)
     }
 
     if (value@writes_to_dest) {
@@ -397,14 +405,7 @@ register_r2f_handler(
     host_var <- resolve_superassign_target(name, scope)
 
     value <- lower_r2f_operand_in_order(args[[2L]], scope, ..., hoist = hoist)
-    check_reassignment_narrowing(name, host_var, value@value)
-    check_assignment_compatible(
-      name,
-      host_var,
-      value,
-      hoist = hoist,
-      scope = scope
-    )
+    value <- prepare_reassignment(name, host_var, value, scope, hoist)
 
     Fortran(glue("{host_var@name} = {value}"))
   }

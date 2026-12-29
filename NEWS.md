@@ -1,5 +1,9 @@
 # quickr (development version)
 
+- Local closures can resize captured arrays with deferred dimensions
+  using `out <<- numeric(n)` or `out <<- matrix(sum(out), n, 2L)`.
+  The old contents and dimensions stay available while evaluating the fill.
+
 - `c(numeric(n), change())` now uses the original length when `change()`
   modifies `n`.
 

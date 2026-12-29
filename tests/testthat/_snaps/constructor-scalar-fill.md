@@ -856,6 +856,491 @@
         return out_;
       }
 
+# captured vector fills resize to dynamic and length-one shapes
+
+    Code
+      fn
+    Output
+      function(n) {
+          declare(type(n = integer(1)), type(out = double(NA)))
+          out <- numeric(2L)
+          reset <- function() {
+            out <<- numeric(n)
+            first <- sum(out + 1)
+            out <<- numeric(1L)
+            first + sum(out + 1)
+          }
+          reset()
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(n, out_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_double, c_int, c_null_char, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
+        ! args
+        integer(c_int), intent(in) :: n
+        real(c_double), intent(out) :: out_
+      
+        ! locals
+        real(c_double), allocatable :: out(:)
+        ! manifest end
+      
+      
+        if (allocated(out)) then
+          if (size(out, 1, kind=c_ptrdiff_t) /= (2)) deallocate(out)
+        end if
+        if (.not. allocated(out)) allocate(out(2))
+        out = 0.0_c_double
+      
+        call reset(out_)
+        if (quickr_err_msg(1) /= c_null_char) return
+      
+        contains
+          subroutine reset(res)
+            use iso_c_binding, only: c_double, c_ptrdiff_t
+            implicit none
+      
+            real(c_double), intent(out) :: res
+            real(c_double) :: first
+      
+            if (n < 0) then
+              call quickr_set_error_msg("invalid 'length' argument")
+              return
+            end if
+            if (allocated(out)) then
+              if (size(out, 1, kind=c_ptrdiff_t) /= (n)) deallocate(out)
+            end if
+            if (.not. allocated(out)) allocate(out(n))
+            out = 0.0_c_double
+            first = sum((out + 1.0_c_double))
+            if (allocated(out)) then
+              if (size(out, 1, kind=c_ptrdiff_t) /= (1)) deallocate(out)
+            end if
+            if (.not. allocated(out)) allocate(out(1))
+            out = 0.0_c_double
+            res = (first + sum((out + 1.0_c_double)))
+          end subroutine
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const int* const n__,
+        double* const out___,
+        char* quickr_err_msg);
+      
+      SEXP fn_(SEXP _args) {
+        // n
+        _args = CDR(_args);
+        SEXP n = CAR(_args);
+        if (TYPEOF(n) != INTSXP) {
+          Rf_error("typeof(n) must be 'integer', not '%s'", Rf_type2char(TYPEOF(n)));
+        }
+        const int* const n__ = INTEGER(n);
+        const R_xlen_t n__len_ = Rf_xlength(n);
+        
+        if (n__len_ != 1)
+          Rf_error("length(n) must be 1, not %0.f",
+                    (double)n__len_);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
+        fn(n__, out___, quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
+# a captured fill reads the old matrix before resizing it
+
+    Code
+      fn
+    Output
+      function(n) {
+          declare(type(n = integer(1)), type(out = double(NA, NA)))
+          out <- matrix(1, 2L, 2L)
+          reset <- function() {
+            out <<- matrix(sum(out), n, 2L)
+            sum(out)
+          }
+          reset()
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(n, out_) bind(c)
+        use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! args
+        integer(c_int), intent(in) :: n
+        real(c_double), intent(out) :: out_
+      
+        ! locals
+        real(c_double), allocatable :: out(:, :)
+        ! manifest end
+      
+      
+        if (allocated(out)) then
+          if (size(out, 1, kind=c_ptrdiff_t) /= (2) .or. size(out, 2, kind=c_ptrdiff_t) /= (2)) deallocate(out)
+        end if
+        if (.not. allocated(out)) allocate(out(2, 2))
+        out = 1.0_c_double
+      
+        call reset(out_)
+      
+        contains
+          subroutine reset(res)
+            use iso_c_binding, only: c_double, c_ptrdiff_t
+            implicit none
+      
+            real(c_double), intent(out) :: res
+      
+            block
+              real(c_double) :: btmp1_
+      
+              btmp1_ = sum(out)
+              if (allocated(out)) then
+                if (size(out, 1, kind=c_ptrdiff_t) /= (n) .or. size(out, 2, kind=c_ptrdiff_t) /= (2)) deallocate(out)
+              end if
+              if (.not. allocated(out)) allocate(out(n, 2))
+              out = btmp1_
+            end block
+            res = sum(out)
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(const int* const n__, double* const out___);
+      
+      SEXP fn_(SEXP _args) {
+        // n
+        _args = CDR(_args);
+        SEXP n = CAR(_args);
+        if (TYPEOF(n) != INTSXP) {
+          Rf_error("typeof(n) must be 'integer', not '%s'", Rf_type2char(TYPEOF(n)));
+        }
+        const int* const n__ = INTEGER(n);
+        const R_xlen_t n__len_ = Rf_xlength(n);
+        
+        if (n__len_ != 1)
+          Rf_error("length(n) must be 1, not %0.f",
+                    (double)n__len_);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        fn(n__, out___);
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
+# a captured fill can derive its new length from the old one
+
+    Code
+      fn
+    Output
+      function(n) {
+          declare(type(n = integer(1)), type(out = double(NA)))
+          out <- numeric(n)
+          grow <- function() {
+            out <<- numeric(length(out) + 1L)
+            sum(out + 1)
+          }
+          grow()
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(n, out_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_double, c_int, c_null_char, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
+        ! args
+        integer(c_int), intent(in) :: n
+        real(c_double), intent(out) :: out_
+      
+        ! locals
+        real(c_double), allocatable :: out(:)
+        ! manifest end
+      
+      
+        if (n < 0) then
+          call quickr_set_error_msg("invalid 'length' argument")
+          return
+        end if
+        if (allocated(out)) then
+          if (size(out, 1, kind=c_ptrdiff_t) /= (n)) deallocate(out)
+        end if
+        if (.not. allocated(out)) allocate(out(n))
+        out = 0.0_c_double
+      
+        call grow(out_)
+        if (quickr_err_msg(1) /= c_null_char) return
+      
+        contains
+          subroutine grow(res)
+            use iso_c_binding, only: c_double, c_ptrdiff_t
+            implicit none
+      
+            real(c_double), intent(out) :: res
+      
+            block
+              integer(c_ptrdiff_t) :: btmp1_
+      
+              if ((size(out, 1, kind=c_ptrdiff_t) + 1) < 0) then
+                call quickr_set_error_msg("invalid 'length' argument")
+                return
+              end if
+              btmp1_ = (size(out, 1, kind=c_ptrdiff_t) + 1)
+              if (allocated(out)) then
+                if (size(out, 1, kind=c_ptrdiff_t) /= (btmp1_)) deallocate(out)
+              end if
+              if (.not. allocated(out)) allocate(out(btmp1_))
+              out = 0.0_c_double
+            end block
+            res = sum((out + 1.0_c_double))
+          end subroutine
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const int* const n__,
+        double* const out___,
+        char* quickr_err_msg);
+      
+      SEXP fn_(SEXP _args) {
+        // n
+        _args = CDR(_args);
+        SEXP n = CAR(_args);
+        if (TYPEOF(n) != INTSXP) {
+          Rf_error("typeof(n) must be 'integer', not '%s'", Rf_type2char(TYPEOF(n)));
+        }
+        const int* const n__ = INTEGER(n);
+        const R_xlen_t n__len_ = Rf_xlength(n);
+        
+        if (n__len_ != 1)
+          Rf_error("length(n) must be 1, not %0.f",
+                    (double)n__len_);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
+        fn(n__, out___, quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
+# a fill count survives a resize of the captured source
+
+    Code
+      fn
+    Output
+      function(n) {
+          declare(type(n = integer(1)), type(out = double(NA)))
+          out <- numeric(2L)
+          reset <- function() {
+            out <<- (numeric(n))
+            1
+          }
+          measure <- function() sum(c(numeric(length(out)), reset()) + 1)
+          measure()
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(n, out_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_double, c_int, c_null_char, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
+        ! args
+        integer(c_int), intent(in) :: n
+        real(c_double), intent(out) :: out_
+      
+        ! locals
+        real(c_double), allocatable :: out(:)
+        ! manifest end
+      
+      
+        if (allocated(out)) then
+          if (size(out, 1, kind=c_ptrdiff_t) /= (2)) deallocate(out)
+        end if
+        if (.not. allocated(out)) allocate(out(2))
+        out = 0.0_c_double
+      
+      
+        call measure(out_)
+        if (quickr_err_msg(1) /= c_null_char) return
+      
+        contains
+          subroutine reset(res)
+            use iso_c_binding, only: c_double
+            implicit none
+      
+            real(c_double), intent(out) :: res
+      
+            block
+              real(c_double), allocatable :: btmp1_(:)
+      
+              allocate(btmp1_(n))
+              if (n < 0) then
+                call quickr_set_error_msg("invalid 'length' argument")
+                return
+              end if
+              btmp1_ = 0.0_c_double
+              out = (btmp1_)
+            end block
+            res = 1.0_c_double
+          end subroutine
+          subroutine measure(res)
+            use iso_c_binding, only: c_double, c_ptrdiff_t
+            implicit none
+      
+            real(c_double), intent(out) :: res
+            integer(c_ptrdiff_t) :: ctmp1_
+      
+      
+            block
+              real(c_double) :: btmp1_
+              integer(c_ptrdiff_t) :: btmp2_
+      
+              if (size(out, 1, kind=c_ptrdiff_t) < 0) then
+                call quickr_set_error_msg("invalid 'length' argument")
+                return
+              end if
+              btmp2_ = size(out, 1, kind=c_ptrdiff_t)
+              call reset(btmp1_)
+              if (quickr_err_msg(1) /= c_null_char) return
+              res = sum(([ (0.0_c_double, ctmp1_=1_c_ptrdiff_t, int(btmp2_, kind=c_ptrdiff_t)), btmp1_ ] + 1.0_c_double))
+            end block
+          end subroutine
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const int* const n__,
+        double* const out___,
+        char* quickr_err_msg);
+      
+      SEXP fn_(SEXP _args) {
+        // n
+        _args = CDR(_args);
+        SEXP n = CAR(_args);
+        if (TYPEOF(n) != INTSXP) {
+          Rf_error("typeof(n) must be 'integer', not '%s'", Rf_type2char(TYPEOF(n)));
+        }
+        const int* const n__ = INTEGER(n);
+        const R_xlen_t n__len_ = Rf_xlength(n);
+        
+        if (n__len_ != 1)
+          Rf_error("length(n) must be 1, not %0.f",
+                    (double)n__len_);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
+        fn(n__, out___, quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
 # nested fills resize captured storage through superassignment
 
     Code
@@ -916,49 +1401,45 @@
       
         contains
           subroutine reset_matrix(res)
-            use iso_c_binding, only: c_double
+            use iso_c_binding, only: c_double, c_ptrdiff_t
             implicit none
       
             real(c_double), intent(out) :: res
       
-            block
-              real(c_double), allocatable :: btmp1_(:, :)
-      
-              allocate(btmp1_(n, 2))
-              if (n < 0) then
-                call quickr_set_error_msg("invalid 'length' argument")
-                return
-              end if
-              if ((n) == 0 .and. (n) > 0 .and. (2) > 0) then
-                call quickr_set_error_msg("matrix() with empty data would produce NA values, which are not supported")
-                return
-              end if
-              btmp1_ = 0.0_c_double
-              out = btmp1_
-            end block
+            if (n < 0) then
+              call quickr_set_error_msg("invalid 'length' argument")
+              return
+            end if
+            if ((n) == 0 .and. (n) > 0 .and. (2) > 0) then
+              call quickr_set_error_msg("matrix() with empty data would produce NA values, which are not supported")
+              return
+            end if
+            if (allocated(out)) then
+              if (size(out, 1, kind=c_ptrdiff_t) /= (n) .or. size(out, 2, kind=c_ptrdiff_t) /= (2)) deallocate(out)
+            end if
+            if (.not. allocated(out)) allocate(out(n, 2))
+            out = 0.0_c_double
             res = sum((out + 1.0_c_double))
           end subroutine
           subroutine reset_array(res)
-            use iso_c_binding, only: c_double
+            use iso_c_binding, only: c_double, c_ptrdiff_t
             implicit none
       
             real(c_double), intent(out) :: res
       
-            block
-              real(c_double), allocatable :: btmp1_(:, :)
-      
-              allocate(btmp1_(2, n))
-              if (n < 0) then
-                call quickr_set_error_msg("invalid 'length' argument")
-                return
-              end if
-              if ((n) == 0 .and. (2) > 0 .and. (n) > 0) then
-                call quickr_set_error_msg("array() with empty data would produce NA values, which are not supported")
-                return
-              end if
-              btmp1_ = 0.0_c_double
-              out = btmp1_
-            end block
+            if (n < 0) then
+              call quickr_set_error_msg("invalid 'length' argument")
+              return
+            end if
+            if ((n) == 0 .and. (2) > 0 .and. (n) > 0) then
+              call quickr_set_error_msg("array() with empty data would produce NA values, which are not supported")
+              return
+            end if
+            if (allocated(out)) then
+              if (size(out, 1, kind=c_ptrdiff_t) /= (2) .or. size(out, 2, kind=c_ptrdiff_t) /= (n)) deallocate(out)
+            end if
+            if (.not. allocated(out)) allocate(out(2, n))
+            out = 0.0_c_double
             res = sum((out + 2.0_c_double))
           end subroutine
           subroutine quickr_set_error_msg(msg)

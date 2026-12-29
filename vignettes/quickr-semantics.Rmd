@@ -416,6 +416,9 @@ Local arrays declared with `NA` extents can resize on whole-array
 assignment while keeping their declared rank and type. Scalar-fill
 constructors such as `numeric(n)` and `matrix(0, n, m)` allocate the
 requested shape, reusing existing storage when its extents already match.
+This also applies to `<<-` in a local closure. For example, with
+`out = double(NA)`, `out <<- numeric(length(out) + 1L)` reads the old
+length before growing the vector and filling it with zeros.
 
 ### Empty `sapply()` results
 
