@@ -665,6 +665,10 @@ in the second argument. In `qr.solve(a, b, tol)`, R evaluates `a` and
 
 ### `ifelse()` {#ifelse}
 
+Both branches use the same original selector. For example, if `change()`
+modifies `mask`, `ifelse(mask, change(), x)` still selects elements and
+sizes its result using the mask from before the call.
+
 Selected values are captured before later operands can change the selector or
 branch inputs. For example, `ifelse(TRUE, x, 0) + change_x()` uses the value of
 `x` before `change_x()` runs. Pure selections with proven matching shapes avoid
