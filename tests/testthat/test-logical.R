@@ -851,3 +851,12 @@ test_that("while re-evaluates hoisted condition code every iteration", {
   expect_quick_identical(scan_positive, list(c(1, 2, 3)))
   expect_quick_identical(scan_positive, list(c(-1, 2)))
 })
+
+test_that("logical reductions preserve the grouping of their arguments", {
+  fn <- function(x, y, z) {
+    declare(type(x = logical(1)), type(y = logical(1)), type(z = logical(1)))
+    c(all(x | y, z), all((x | y), z), any(x & y, z))
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, list(TRUE, FALSE, FALSE), list(FALSE, FALSE, TRUE))
+})

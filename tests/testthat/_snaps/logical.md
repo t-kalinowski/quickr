@@ -32,7 +32,7 @@
         ! manifest end
       
       
-        out = (x >= left) .and. (x <= right)
+        out = ((x >= left) .and. (x <= right))
       end subroutine
     Code
       cat(cwrapper)
@@ -235,7 +235,7 @@
       
       
         delta = abs((a - b))
-        out = ((a /= b)) .and. ((delta <= 3.0_c_double))
+        out = (((a /= b)) .and. ((delta <= 3.0_c_double)))
       end subroutine
     Code
       cat(cwrapper)
@@ -398,7 +398,7 @@
       & supported")
           return
         end if
-        out = ((a /= b)) .and. (abs((a - b)) <= 3.0_c_double)
+        out = (((a /= b)) .and. (abs((a - b)) <= 3.0_c_double))
       
         contains
           subroutine quickr_set_error_msg(msg)
@@ -997,5 +997,98 @@
         
         UNPROTECT(1);
         return i;
+      }
+
+# logical reductions preserve the grouping of their arguments
+
+    Code
+      fn
+    Output
+      function(x, y, z) {
+          declare(type(x = logical(1)), type(y = logical(1)), type(z = logical(1)))
+          c(all(x | y, z), all((x | y), z), any(x & y, z))
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, y, z, out_) bind(c)
+        use iso_c_binding, only: c_int
+        implicit none
+      
+        ! manifest start
+        ! args
+        integer(c_int), intent(in) :: x ! logical
+        integer(c_int), intent(in) :: y ! logical
+        integer(c_int), intent(in) :: z ! logical
+        integer(c_int), intent(out) :: out_(3) ! logical
+        ! manifest end
+      
+      
+        out_ = [ (((x/=0) .or. (y/=0)) .and. (z/=0)), ((((x/=0) .or. (y/=0))) .and. (z/=0)), (((x/=0) .and. (y/=0)) .or. (z/=0)) ]
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const int* const x__,
+        const int* const y__,
+        const int* const z__,
+        int* const out___);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != LGLSXP) {
+          Rf_error("typeof(x) must be 'logical', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const int* const x__ = LOGICAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        // y
+        _args = CDR(_args);
+        SEXP y = CAR(_args);
+        if (TYPEOF(y) != LGLSXP) {
+          Rf_error("typeof(y) must be 'logical', not '%s'", Rf_type2char(TYPEOF(y)));
+        }
+        const int* const y__ = LOGICAL(y);
+        const R_xlen_t y__len_ = Rf_xlength(y);
+        
+        // z
+        _args = CDR(_args);
+        SEXP z = CAR(_args);
+        if (TYPEOF(z) != LGLSXP) {
+          Rf_error("typeof(z) must be 'logical', not '%s'", Rf_type2char(TYPEOF(z)));
+        }
+        const int* const z__ = LOGICAL(z);
+        const R_xlen_t z__len_ = Rf_xlength(z);
+        
+        if (x__len_ != 1)
+          Rf_error("length(x) must be 1, not %0.f",
+                    (double)x__len_);
+        if (y__len_ != 1)
+          Rf_error("length(y) must be 1, not %0.f",
+                    (double)y__len_);
+        if (z__len_ != 1)
+          Rf_error("length(z) must be 1, not %0.f",
+                    (double)z__len_);
+        const R_xlen_t out___len_ = 3;
+        SEXP out_ = PROTECT(Rf_allocVector(LGLSXP, out___len_));
+        int* out___ = LOGICAL(out_);
+        
+        fn(
+          x__,
+          y__,
+          z__,
+          out___);
+        
+        UNPROTECT(1);
+        return out_;
       }
 

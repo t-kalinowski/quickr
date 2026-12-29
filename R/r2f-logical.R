@@ -92,7 +92,7 @@ register_r2f_handler(
     )
     op <- if (request$op == "&") ".and." else ".or."
     value <- infer_result_variable(left@value, right@value, mode = "logical")
-    Fortran(glue("{left} {op} {right}"), value, mask = mask)
+    Fortran(glue("({left} {op} {right})"), value, mask = mask)
   }
 )
 
