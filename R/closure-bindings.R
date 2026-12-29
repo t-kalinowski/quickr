@@ -96,20 +96,30 @@ control_flow_locals <- function(stmts, incoming, scope) {
 # A loop can establish a local on every path to the next statement.
 # A separate question is whether a read can see a previous iteration.
 for_body_paths <- function(loop, scope, incoming, assigned) {
+  unknown <- list(through = FALSE, repeats = TRUE)
   # Local functions in this procedure have yet to be lowered.
   if (any(all.names(loop[[3L]]) %in% assigned)) {
-    return(list(through = FALSE, repeats = TRUE))
+    return(unknown)
   }
   .[source, reverse, kind] <- resolve_for_source(loop[[3L]], scope)
+  if (kind != "values") {
+    # A source diagnostic belongs to the loop statement. Reporting it
+    # here would discard preceding effects in a lazy closure.
+    info <- tryCatch(
+      seq_like_parse(kind, as.list(source)[-1L], scope),
+      error = function(e) NULL
+    )
+    if (is.null(info)) return(unknown)
+  }
   range <- kind %in% c(":", "seq")
   n <- if (range) {
-    seq_like_parse(kind, as.list(source)[-1L], scope)$len_expr
+    info$len_expr
   } else if (kind == "seq_len") {
-    unwrap_parens(source[[2L]])
+    unwrap_parens(info$n)
   } else {
     # A named array and seq_along() over it have the same length.
     if (kind == "seq_along") {
-      source <- unwrap_parens(source[[2L]])
+      source <- unwrap_parens(info$arg)
     }
     var <- if (is.symbol(source)) incoming[[as.character(source)]]
     if (!is.null(var) && !is.null(var@mode)) known_dims_product(var@dims)
