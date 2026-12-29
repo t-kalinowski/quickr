@@ -14,8 +14,7 @@ assignment_dispatch_call_target <- function(
   target_callable <- target[[1L]]
   stopifnot(is.symbol(target_callable))
   name <- as.symbol(paste0(as.character(target_callable), assign_op))
-  handler <- get_r2f_handler(name)
-  handler(args, scope, ..., hoist = hoist)
+  invoke_handler(name, args, scope, ..., hoist = hoist)
 }
 
 assignment_extract_fallthrough <- function(rhs) {
