@@ -1,76 +1,52 @@
 # Local closures + higher-order lowering helpers
 
-maybe_lower_local_closure_call <- function(
-  e,
+resolve_local_closure <- function(callable, scope) {
+  if (is.symbol(callable)) {
+    binding <- scope[[as.character(callable)]]
+    if (inherits(binding, LocalClosure)) {
+      return(binding)
+    }
+  } else if (is_function_call(callable)) {
+    root <- scope_root(scope)
+    return(as_local_closure(
+      callable,
+      env = environment(scope_closure(root)),
+      scope = scope,
+      name = scope_unique_proc(root)
+    ))
+  }
+  NULL
+}
+
+lower_local_closure_call <- function(
+  call,
+  callable,
+  closure,
   scope,
   ...,
   hoist,
   needs_value
 ) {
-  stopifnot(
-    is.call(e),
-    inherits(scope, "quickr_scope"),
-    inherits(hoist, "environment"),
-    is_bool(needs_value)
+  call[[1L]] <- callable
+  compile <- function() {
+    compile_closure_call(
+      call,
+      closure,
+      closure@name,
+      scope,
+      ...,
+      hoist = hoist,
+      needs_value = needs_value
+    )
+  }
+  if (!isTRUE(hoist$defer_builtin_arity_error)) {
+    return(compile())
+  }
+  tryCatch(
+    compile(),
+    quickr_deferred_branch_error = function(error) stop(error),
+    error = function(error) stop_deferred_branch_error(conditionMessage(error))
   )
-
-  compile_call <- function(call_expr, closure_obj, proc_name) {
-    compile <- function() {
-      compile_closure_call(
-        call_expr = call_expr,
-        closure_obj = closure_obj,
-        proc_name = proc_name,
-        scope = scope,
-        ...,
-        hoist = hoist,
-        needs_value = needs_value
-      )
-    }
-    if (!isTRUE(hoist$defer_builtin_arity_error)) {
-      return(compile())
-    }
-    tryCatch(
-      compile(),
-      quickr_deferred_branch_error = function(error) stop(error),
-      error = function(error) {
-        stop_deferred_branch_error(conditionMessage(error))
-      }
-    )
-  }
-
-  callable_unwrapped <- e[[1L]]
-  while (
-    is_call(callable_unwrapped, quote(`(`)) &&
-      length(callable_unwrapped) == 2L
-  ) {
-    callable_unwrapped <- callable_unwrapped[[2L]]
-  }
-
-  if (is.symbol(callable_unwrapped)) {
-    callable_name <- as.character(callable_unwrapped)
-    closure_obj <- scope[[callable_name]]
-    if (!inherits(closure_obj, LocalClosure)) {
-      return(NULL)
-    }
-
-    call_expr <- as.call(c(list(callable_unwrapped), as.list(e)[-1L]))
-    return(compile_call(call_expr, closure_obj, callable_name))
-  }
-
-  if (is_function_call(callable_unwrapped)) {
-    proc_name <- scope_unique_proc(scope_root(scope), prefix = "closure")
-    host_closure <- scope_root(scope)@closure
-    closure_obj <- as_local_closure(
-      callable_unwrapped,
-      env = environment(host_closure),
-      scope = scope,
-      name = proc_name
-    )
-    call_expr <- as.call(c(list(callable_unwrapped), as.list(e)[-1L]))
-    return(compile_call(call_expr, closure_obj, proc_name))
-  }
-
-  NULL
 }
 
 
