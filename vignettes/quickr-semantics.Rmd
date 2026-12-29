@@ -456,6 +456,10 @@ Use a nonnegative scalar count and scalar bounds with `runif()`. R also
 accepts a vector count and recycled vector bounds; these forms are not
 supported reliably by quickr and are not consistently rejected.
 
+The count and bounds are evaluated once, in that order. For example,
+`runif(n, x, change())` uses the original `n` and `x` even if `change()`
+assigns new values to both variables.
+
 R returns `NaN` values with a warning when `runif()` is called with
 `min > max`. quickr applies its uniform scaling formula without checking
 the bound order and returns values between the two bounds. Check the bounds

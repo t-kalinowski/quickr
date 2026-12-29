@@ -142,3 +142,21 @@ test_that("impure runif() bounds are evaluated exactly once", {
   r_next <- runif(1L)
   expect_identical(q_next, r_next)
 })
+
+test_that("runif reads the count and lower bound before a call changes them", {
+  fn <- function(n, x) {
+    declare(type(n = integer(1)), type(x = double(1)))
+    change <- function() {
+      n <<- n - 1L
+      x <<- x + 1
+      7
+    }
+    runif(n, x, change())
+  }
+  qfn <- quick(fn)
+  expected <- set_seed_and_call(fn, 3L, 2)
+  after <- .Random.seed
+  expect_identical(set_seed_and_call(qfn, 3L, 2), expected)
+  expect_identical(.Random.seed, after)
+  expect_translation_snapshots(fn)
+})

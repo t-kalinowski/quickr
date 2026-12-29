@@ -673,3 +673,123 @@
         return out;
       }
 
+# runif reads the count and lower bound before a call changes them
+
+    Code
+      fn
+    Output
+      function(n, x) {
+          declare(type(n = integer(1)), type(x = double(1)))
+          change <- function() {
+            n <<- n - 1L
+            x <<- x + 1
+            7
+          }
+          runif(n, x, change())
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(n, x, out_) bind(c)
+        use iso_c_binding, only: c_double, c_int
+        implicit none
+      
+        ! manifest start
+        ! args
+        integer(c_int), intent(in out) :: n
+        real(c_double), intent(in out) :: x
+        real(c_double), intent(out) :: out_(n)
+      
+        ! locals
+        integer(c_int) :: tmp1_
+        ! manifest end
+      
+        interface
+          function unif_rand() bind(c, name = "unif_rand") result(u)
+            use iso_c_binding, only: c_double
+            real(c_double) :: u
+          end function unif_rand
+        end interface
+      
+      
+      
+        block
+          real(c_double) :: btmp1_
+          integer(c_int) :: btmp2_
+          real(c_double) :: btmp3_
+      
+          btmp2_ = n
+          btmp3_ = x
+          call change(btmp1_)
+          out_ = [((btmp3_ + (unif_rand() * (btmp1_ - btmp3_))), tmp1_=1, btmp2_)]
+        end block
+      
+        contains
+          subroutine change(res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            real(c_double), intent(out) :: res
+      
+            n = (n - 1_c_int)
+            x = (x + 1.0_c_double)
+            res = 7.0_c_double
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      #include <R_ext/Random.h>
+      
+      
+      extern void fn(
+        int* const n__,
+        double* const x__,
+        double* const out___);
+      
+      SEXP fn_(SEXP _args) {
+        // n
+        _args = CDR(_args);
+        SEXP n = CAR(_args);
+        if (TYPEOF(n) != INTSXP) {
+          Rf_error("typeof(n) must be 'integer', not '%s'", Rf_type2char(TYPEOF(n)));
+        }
+        n = Rf_duplicate(n);
+        SETCAR(_args, n);
+        int* const n__ = INTEGER(n);
+        const R_xlen_t n__len_ = Rf_xlength(n);
+        
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        x = Rf_duplicate(x);
+        SETCAR(_args, x);
+        double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        if (n__len_ != 1)
+          Rf_error("length(n) must be 1, not %0.f",
+                    (double)n__len_);
+        if (x__len_ != 1)
+          Rf_error("length(x) must be 1, not %0.f",
+                    (double)x__len_);
+        const int _as_int_n = Rf_asInteger(n);
+        const R_xlen_t out___len_ = _as_int_n;
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        GetRNGstate();
+        fn(n__, x__, out___);
+        PutRNGstate();
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
