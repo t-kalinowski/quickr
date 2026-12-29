@@ -106,6 +106,55 @@ emit_closure_call <- function(
   code
 }
 
+# A result temporary needs extents in the caller's scope. A dummy refers
+# to the argument at this call, even if its name shadows another array.
+# A capture can be used directly only if the same binding is visible.
+closure_result_dims <- function(dims, call_info, scope) {
+  if (!length(dims)) {
+    return(dims)
+  }
+  actuals <- setNames(
+    call_info$args_f,
+    map_chr(call_info$formal_vars, \(var) var@name)
+  )
+  root <- scope_root(scope)
+  argument_dim <- function(var, axis) {
+    if (!is.null(var@name) && !var@is_temporary) {
+      return(storage_dimension_view(var)@dims[[axis]])
+    }
+    # A computed argument such as x + 1 may retain an input axis.
+    source <- var@input_shape[[axis]]
+    if (!is.null(source)) {
+      input <- root[[source$variable]]
+      return(storage_dimension_view(input)@dims[[source$axis]])
+    }
+    var@dims[[axis]]
+  }
+
+  resolve <- function(dim) {
+    if (is_call(dim, "quickr_storage_dim")) {
+      name <- dim[[2L]]
+      arg <- actuals[[name]]
+      if (!is.null(arg)) {
+        return(argument_dim(arg@value, dim[[3L]]))
+      }
+      host <- scope_fortran_binding(name, root)
+      if (
+        !is.null(host) && identical(host, scope_fortran_binding(name, scope))
+      ) {
+        return(dim)
+      }
+      # Strip storage confined to the callee, retaining its source shape.
+      return(resolve(dim[[4L]]))
+    }
+    if (is.call(dim)) {
+      return(as.call(lapply(as.list(dim), resolve)))
+    }
+    dim
+  }
+  lapply(dims, resolve)
+}
+
 compile_closure_call <- function(
   call_expr,
   callable,
@@ -149,7 +198,14 @@ compile_closure_call <- function(
     return(Fortran(emit_closure_call(proc, call_info, scope, hoist)))
   }
 
-  tmp <- hoist$declare_tmp(mode = res_var@mode, dims = res_var@dims)
+  dims <- closure_result_dims(proc$result_dims, call_info, scope)
+  tmp <- hoist$declare_tmp(mode = res_var@mode, dims = dims)
+  # A nested procedure may forward the stored dimensions to its caller.
+  # At the outermost level the expression can supply a C output or a
+  # prologue allocation, where the local array may not yet exist.
+  if (identical(scope, scope_root(scope))) {
+    tmp@dims <- res_var@dims
+  }
   call_stmt <- emit_closure_call(proc, call_info, scope, hoist, tmp@name)
   if (position != "statement") {
     hoist$emit(call_stmt)

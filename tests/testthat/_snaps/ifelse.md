@@ -436,7 +436,7 @@
             block
               real(c_double), allocatable :: btmp1_(:)
       
-              allocate(btmp1_(n))
+              allocate(btmp1_(size(x, 1, kind=c_ptrdiff_t)))
               call change(btmp1_)
               if (quickr_err_msg(1) /= c_null_char) return
               if (size(btmp1_, 1, kind=c_ptrdiff_t) /= size(mask, 1, kind=c_ptrdiff_t)) then

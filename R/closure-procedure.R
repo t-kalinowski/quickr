@@ -53,6 +53,7 @@ compile_internal_subroutine <- function(
     name = proc_name,
     definition = closure_definition(decls, body),
     res_var = result$var,
+    result_dims = result$source_dims,
     uses_errors = scope_uses_errors(proc_scope),
     host_reads = unique(scope_state(proc_scope)$host_reads),
     host_writes = unique(scope_state(proc_scope)$host_writes),
@@ -226,6 +227,7 @@ lower_closure_body <- function(stmts, scope, res_var, allow_void_return) {
   list(
     code = str_flatten_lines(prefix$code, assign_code),
     var = res_var,
+    source_dims = if (is.null(err)) expr@value@dims,
     error = err
   )
 }

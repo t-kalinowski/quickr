@@ -1,5 +1,9 @@
 # quickr (development version)
 
+- After a change to `n`, `x <- (step())` and `sum(step())` now use the
+  stored length of `x` when `step <- function() x + 1` and `x` was
+  declared as `double(n)`.
+
 - `any(rev(x))` and `all(rev(x))` now compile when `x` is a logical vector.
 
 - `all(x | y, z)` now gives the same result as `all((x | y), z)`. In

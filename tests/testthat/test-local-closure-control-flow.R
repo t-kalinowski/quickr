@@ -325,3 +325,39 @@ test_that("closure with scalar indexing on scalar value via superassign", {
   expect_identical(fn(5), 6)
   expect_quick_identical(fn, list(5), list(10))
 })
+
+test_that("closure expression results use stored input dimensions", {
+  fn <- function(n, x) {
+    declare(type(n = integer(1)), type(x = double(n)))
+    n <- n + 1L
+    step <- function() x + 1
+    x <- (step())
+    x
+  }
+  consumed <- function(n, x) {
+    declare(type(n = integer(1)), type(x = double(n)))
+    n <- n + 1L
+    step <- function() x + 1
+    sum(step())
+  }
+  arg <- function(n, x, y) {
+    declare(type(n = integer(1)), type(x = double(n)), type(y = double(4)))
+    n <- n + 1L
+    step <- function(y) y + 1
+    outer <- function(x, a) step(a) + step(a + 1)
+    sum(step(x)) + sum(step(x + 1)) + sum(outer(y, x))
+  }
+  output <- function(x) {
+    declare(type(x = double(n)))
+    y <- x
+    step <- function() y + 1
+    step() + 1
+  }
+  x <- list(3L, c(1, 4, 9))
+  expect_translation_snapshots(fn)
+  expect_translation_snapshots(arg)
+  expect_quick_identical(fn, x)
+  expect_quick_identical(consumed, x)
+  expect_quick_identical(arg, list(3L, c(1, 4, 9), rep(0, 4)))
+  expect_quick_identical(output, c(1, 4, 9))
+})
