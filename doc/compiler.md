@@ -79,13 +79,15 @@ Put the assignment in a loop. A single call site now needs the argument on the f
 
 For a captured `x`, first check whether a read can still reach the enclosing binding. In `for (i in seq_len(1L)) x <- 1`, the loop establishes a new scalar even if the enclosing `x` is an array. A possibly empty source or an early `break` can leave the original value visible.
 
+The [loop visitor](../R/closure-bindings.R) tracks definite assignments on three paths. A statement can reach the next statement, leave the loop through `break`, or skip to the next iteration through `next`. Each loop consumes its own exits. In `repeat { x <- sum(x); break }`, the sum reads the enclosing array and the break carries the new scalar out of the loop. No iteration reads that scalar as an array.
+
 For `x[1L] <<- 9` followed by a loop that edits `x[i]` locally, `bind_captures()` inserts one copy between the update and the loop. Plain braces preserve that order. When the enclosing value can still change, [the first local write that runs](../vignettes/quickr-semantics.Rmd) determines which binding subsequent reads see. `local_write()` switches the generated pointer from the enclosing variable to private storage. The [procedure](../R/closure-procedure.R) records the required pointer targets for the manifest.
 
 For `add(x)`, the formal refers to the caller's binding. If that binding can still refer to the host, [`possible_host_binding()`](../R/scope-effects.R) follows the alias when checking for writes. In `add <- function(value) value + change()`, this preserves the value read before `change()` overwrites the host. The original binding still identifies overlapping inputs and outputs.
 
 A local array declared with an `NA` axis in the enclosing function can move when another procedure assigns it a new shape. The [first local write](../R/closure-bindings.R) allocates the private copy. Until then, `read_capture()` associates the pointer with current storage at each read. Fixed-size copies can use the host shape on entry. Allocate a call result after evaluating its arguments so that the pointer refers to the right array, even if the enclosing array and the local now have different lengths.
 
-In a [parallel loop](../tests/testthat/_snaps/parallel-declare.md), workers must never switch a shared pointer or copy the entire array. The [OpenMP directives](../R/parallel.R) prepare the copy before the loop and combine a logical flag across workers. If no iteration wrote the array and there was no earlier local write, discard the copy and keep reading the enclosing variable.
+In a [parallel loop](../tests/testthat/_snaps/parallel-declare.md), workers must never switch a shared pointer or copy the entire array. The [OpenMP directives](../R/parallel.R) prepare a read-only pointer before the loop. A worker that runs `x[i] <<- 9` can still read 9 through that pointer if it refers to the host. Only a local assignment requires a private copy. Prepare that copy before the loop and combine a logical flag across workers. If no iteration wrote the array and there was no earlier local write, discard the copy and keep reading the enclosing variable.
 
 ### A call with a destination
 
