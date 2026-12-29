@@ -245,7 +245,7 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
       loop_var = var
     )
     loop_stmts <- str_flatten_lines(
-      glue("{var_name} = {element_expr}"),
+      local_write(loop_var, glue("{var_name} = {element_expr}")),
       compiled$body
     )
 
@@ -266,7 +266,13 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
   }
 
   # Index iteration: `for (i in 1:n) { ... }`
-  loop_var <- Variable(mode = "integer", name = var_name)
+  loop_var <- if (
+    inherits(existing, Variable) && !is.null(existing@capture_storage)
+  ) {
+    existing
+  } else {
+    Variable(mode = "integer", name = var_name)
+  }
   scope[[var]] <- loop_var
 
   # Fortran advances a DO variable once more after the final iteration and
@@ -293,7 +299,10 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
     loop_var = var
   )
   loop_body <- if (is.null(parallel)) {
-    str_flatten_lines(glue("{var_name} = {index@name}"), compiled$body)
+    str_flatten_lines(
+      local_write(loop_var, glue("{var_name} = {index@name}")),
+      compiled$body
+    )
   } else {
     compiled$body
   }

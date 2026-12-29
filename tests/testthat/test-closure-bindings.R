@@ -195,3 +195,95 @@ test_that("initializing a capture keeps the parallel directive on its loop", {
   }
   expect_error(quick(fn), "shared scalar accumulator `total`", fixed = TRUE)
 })
+
+test_that("a capture follows host updates until the first local assignment", {
+  fn <- function(x, flag) {
+    declare(type(x = double(3)), type(flag = logical(1)))
+    edit <- function() {
+      if (flag) {
+        x[1L] <<- 9
+        for (i in seq_len(2L)) {
+          x[i] <- x[i] + 1
+        }
+      }
+      x[2L] <<- 8
+      x
+    }
+    y <- edit()
+    list(x, y)
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, list(c(1, 2, 3), TRUE), list(c(1, 2, 3), FALSE))
+})
+
+test_that("a loop source can change the capture before its first edit", {
+  fn <- function(x) {
+    declare(type(x = double(3)))
+    start <- function() {
+      x[1L] <<- 9
+      1L
+    }
+    edit <- function() {
+      for (i in seq_len(start())) {
+        x[i] <- x[i] + 1
+      }
+      x
+    }
+    y <- edit()
+    list(x, y)
+  }
+  expect_quick_identical(fn, c(1, 2, 3))
+})
+
+test_that("a local write changes which value a superassignment reads", {
+  fn <- function(x) {
+    declare(type(x = double(1)))
+    edit <- function() {
+      for (i in seq_len(3L)) {
+        x <<- x + 1
+        x <- x + 2
+      }
+      x
+    }
+    y <- edit()
+    list(x, y)
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, 10)
+})
+
+test_that("matrix products keep their input after a captured matrix becomes local", {
+  fn <- function(x) {
+    declare(type(x = double(2, 2)))
+    edit <- function() {
+      for (i in seq_len(2L)) {
+        x[1L, 1L] <<- 3
+        x <- x %*% x
+      }
+      x
+    }
+    y <- edit()
+    list(x, y)
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, matrix(as.double(1:4), 2))
+})
+
+test_that("a loop counter shadows a changing host only on the taken path", {
+  fn <- function(x, flag) {
+    declare(type(x = integer(1)), type(flag = logical(1)))
+    count <- function() {
+      if (flag) {
+        for (x in seq_len(3L)) {
+          y <- x
+        }
+      }
+      x <<- 9L
+      x
+    }
+    y <- count()
+    list(x, y)
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, list(10L, TRUE), list(10L, FALSE))
+})

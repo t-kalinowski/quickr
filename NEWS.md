@@ -1,8 +1,8 @@
 # quickr (development version)
 
 - Repeated local edits to an array captured from an enclosing function now
-  keep earlier edits. A change to the enclosing array before the loop is
-  visible when the loop starts, even when braces group the two statements.
+  keep earlier edits. A closure sees changes to the enclosing value until
+  the first local assignment runs, including in branches and loops.
   A first overwrite such as `for (i in seq_len(1L)) x <- 1` can still
   create a scalar local when the enclosing `x` is an array.
 

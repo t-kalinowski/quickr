@@ -106,11 +106,44 @@ for_body_must_run <- function(loop, scope, incoming, assigned) {
     isTRUE(known_dims_product(var@dims) > 0)
 }
 
-# A previous statement may have changed the captured value. Lower the
-# ordinary assignment x <- x immediately before its first possible local
-# write. Insert backwards so statement numbers and directives stay valid.
-initialize_capture_copies <- function(stmts, copies) {
+# A host can change through a superassignment or a local procedure call.
+# Earlier changes are visible to an ordinary copy at the first statement
+# that can bind a local. Later changes may require lookup at run time.
+capture_can_change <- function(stmts, at, scope) {
+  writes <- c("<<-", "[<<-")
+  remaining <- all.names(as.expression(stmts[at:length(stmts)]), unique = TRUE)
+  if (any(writes %in% remaining)) {
+    return(TRUE)
+  }
+  root <- scope_root(scope)
+  any(writes %in% all.names(body(scope_closure(root)))) &&
+    ("function" %in%
+      all.names(as.expression(stmts)) ||
+      any(map_lgl(remaining, \(nm) inherits(scope[[nm]], LocalClosure))))
+}
+
+bind_captures <- function(stmts, copies, scope) {
+  inits <- targets <- character()
+  # Insert backwards so statement numbers and directives stay valid.
   for (name in rev(names(copies))) {
+    if (capture_can_change(stmts, copies[[name]], scope)) {
+      host <- scope_root(scope)[[name]]
+      local <- make_shadow_fortran_name(scope, host@name)
+      storage <- make_shadow_fortran_name(scope, host@name, "__copy_")
+      scope_reserve_fortran_name(scope, storage)
+      scope[[name]] <- Variable(
+        mode = host@mode,
+        dims = storage_dimension_view(host)@dims,
+        name = local,
+        r_name = name,
+        logical_as_int = logical_as_int(host),
+        capture_storage = storage
+      )
+      inits <- c(inits, glue("{local} => {host@name}"))
+      targets <- c(targets, host@name)
+      next
+    }
+    # A stable capture needs one ordinary copy, outside the control flow.
     symbol <- as.symbol(name)
     at <- copies[[name]] - 1L
     while (at > 0L && is_call(stmts[[at]], "declare")) {
@@ -118,5 +151,24 @@ initialize_capture_copies <- function(stmts, copies) {
     }
     stmts <- append(stmts, list(call("<-", symbol, symbol)), after = at)
   }
-  stmts
+  list(stmts = stmts, inits = inits, targets = targets)
+}
+
+# Reads and writes use the same designator, including when checking for
+# an aliased destination. Detach only when the first write actually runs.
+local_write <- function(var, code) {
+  if (is.null(var@capture_storage)) {
+    return(code)
+  }
+  local <- var@name
+  storage <- var@capture_storage
+  str_flatten_lines(
+    glue(
+      "if (.not. associated({local}, {storage})) then
+         {storage} = {local}
+         {local} => {storage}
+       end if"
+    ),
+    code
+  )
 }

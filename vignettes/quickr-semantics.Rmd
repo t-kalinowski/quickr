@@ -689,9 +689,10 @@ the first assignment can give the local a different shape. For example,
 `for (i in seq_len(1L)) x <- 1` followed by `x` returns a scalar even
 when the enclosing `x` is an array.
 
-Keep the enclosing binding stable while a conditional assignment may have
-created a local of the same name. If the enclosing value also needs to
-change, use a separate local name to make the two bindings explicit.
+Until an assignment to the local runs, reads see the enclosing value.
+For example, after `if (flag) x <- 9` and then `x <<- 8`, reading `x`
+inside the closure gives 9 when `flag` is true and 8 when it is false.
+The enclosing `x` is 8 in both cases.
 
 When a local call or an `sapply()` callback reads its destination, quickr
 keeps the old value available until the result is complete. For example,

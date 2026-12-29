@@ -149,7 +149,7 @@ finish_assignment <- function(target, code, scope) {
   # even when a conditional matrix write was translated first.
   target@allocate_at_write <- FALSE
   scope[[target@r_name]] <- target
-  Fortran(code)
+  Fortran(local_write(target, code))
 }
 
 register_r2f_handler(
@@ -248,7 +248,9 @@ register_r2f_handler(
     }
 
     lower <- if (existing_binding) lower_r2f_operand_in_order else r2f
-    value <- if (dest_supported_for_call(rhs)) {
+    # A direct writer runs in the RHS hoist, before a conditional local
+    # has detached from the host. Finish that expression in a temporary.
+    value <- if (is.null(var@capture_storage) && dest_supported_for_call(rhs)) {
       lower(rhs, scope, ..., hoist = hoist, use = "assignment", dest = var)
     } else {
       lower(rhs, scope, ..., hoist = hoist, use = "assignment")
@@ -331,7 +333,8 @@ compile_subset_assignment <- function(args, scope, ..., hoist, target) {
     lhs$target,
     value@value
   )
-  Fortran(str_flatten_lines(lhs$pre, glue("{lhs$lhs} = {value}"), lhs$post))
+  code <- str_flatten_lines(lhs$pre, glue("{lhs$lhs} = {value}"), lhs$post)
+  Fortran(local_write(lhs$target, code))
 }
 
 register_r2f_handler(

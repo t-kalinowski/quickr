@@ -41,8 +41,13 @@ compile_internal_subroutine <- function(
     proc_scope
   )
   captures <- setdiff(names(copies), names(formal_vars))
-  stmts <- initialize_capture_copies(stmts, copies[captures])
-  result <- lower_closure_body(stmts, proc_scope, res_var, allow_void_return)
+  bindings <- bind_captures(stmts, copies[captures], proc_scope)
+  result <- lower_closure_body(
+    bindings$stmts,
+    proc_scope,
+    res_var,
+    allow_void_return
+  )
   finalize_optional_arguments(optional_args, formal_scope, proc_scope)
 
   res_name <- if (!is.null(result$var)) result$var@name
@@ -52,10 +57,10 @@ compile_internal_subroutine <- function(
     optional_args,
     res_name
   )
-  body <- str_flatten_lines(inits, result$code)
+  body <- str_flatten_lines(inits, bindings$inits, result$code)
   list(
     name = proc_name,
-    definition = closure_definition(decls, body),
+    definition = closure_definition(decls, body, bindings$targets),
     res_var = result$var,
     result_dims = result$source_dims,
     uses_errors = scope_uses_errors(proc_scope),
@@ -384,7 +389,7 @@ closure_declarations <- function(
   )
 }
 
-closure_definition <- function(decls, body_code) {
+closure_definition <- function(decls, body_code, targets) {
   used_iso_bindings <- iso_c_binding_symbols(
     vars = decls$vars,
     body_code = body_code,
@@ -399,6 +404,7 @@ closure_definition <- function(decls, body_code) {
 
   list(
     signature = str_flatten_commas(decls$args),
+    targets = targets,
     body = str_flatten_lines(
       indent(str_flatten_lines(use_iso, "implicit none"), 2),
       "",

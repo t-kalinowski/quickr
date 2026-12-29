@@ -108,6 +108,9 @@ Variable := new_class(
     # Every writer so far can allocate this local before using its storage.
     allocate_at_write = prop_bool,
 
+    # A conditional local follows its host until a write needs private storage.
+    capture_storage = prop_optional_string,
+
     # Compiler-created storage cannot be a target of a closure's <<-.
     is_temporary = prop_bool,
 
