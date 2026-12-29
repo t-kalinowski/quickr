@@ -144,6 +144,38 @@ test_that("sapply retains its input when output replaces the same binding", {
   expect_quick_identical(fn, c(1, 2, 3), 1)
 })
 
+test_that("sapply preserves its destination across indirect captured reads", {
+  fn <- function(x) {
+    declare(type(x = double(n)))
+    backwards <- function(i) x[length(x) - i + 1L]
+    x <- sapply(seq_along(x), function(i) backwards(i))
+    x
+  }
+  expect_quick_identical(fn, c(10, 20, 30, 40, 50), c(2, -1))
+  expect_translation_snapshots(fn)
+})
+
+test_that("a reused helper reads its default in each callback", {
+  fn <- function(x) {
+    declare(type(x = double(n)))
+    total <- function(values = x + 1) sum(values)
+    first <- total()
+    x <- sapply(seq_along(x), function(i) total() + i)
+    list(first, x)
+  }
+  expect_quick_identical(fn, c(1, 2, 3))
+})
+
+test_that("sapply distinguishes a callback formal from the output binding", {
+  fn <- function(x) {
+    declare(type(x = double(n)))
+    x <- sapply(seq_along(x), function(x) x + 0.5)
+    x
+  }
+  expect_quick_identical(fn, c(4, 3, 2))
+  expect_translation_snapshots(fn)
+})
+
 test_that("sapply preserves computed-iterable and callback RNG order", {
   fn <- function(n) {
     declare(type(n = integer(1)), type(out = double(n)))

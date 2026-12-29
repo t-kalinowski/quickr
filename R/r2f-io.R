@@ -16,14 +16,14 @@ r2f_handlers[["cat"]] <- function(args, scope, ...) {
   ))
 }
 
-r2f_handlers[["print"]] <- function(args, scope = NULL, ...) {
+r2f_handlers[["print"]] <- function(args, scope, ..., hoist) {
   # Only statement use is supported; R's invisible return value is not lowered.
   # args <- lapply(as.list(e)[-1], r2f, scope)
   # args <- as.list(e)[-1]
   # can do alot more here still, just a POC for now
   stopifnot(length(args) == 1, typeof(args[[1]]) == "symbol")
   name <- args[[1]]
-  var <- get0(as.character(name), scope)
+  var <- hoist$read_variable(as.character(name), scope)
   if (!inherits(var, Variable)) {
     stop("could not resolve symbol: ", as.character(name))
   }

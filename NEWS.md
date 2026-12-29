@@ -1,5 +1,10 @@
 # quickr (development version)
 
+- A local call or `sapply()` callback can now read the old value of its
+  destination through a helper. For example, reversing `x` with
+  `x <- sapply(seq_along(x), function(i) backwards(i))` no longer overwrites
+  elements that `backwards()` still needs.
+
 - Assigning a local call or `sapply()` result to a closure formal now creates
   a local binding. Previously, `v <- inc(v)` could try to overwrite the
   read-only argument and fail to compile.

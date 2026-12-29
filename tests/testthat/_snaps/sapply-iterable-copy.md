@@ -774,20 +774,16 @@
         real(c_double), intent(in out) :: x(x__len_)
       
         ! locals
-        real(c_double), allocatable :: tmp1_(:)
-        integer(c_int) :: tmp2_
+        integer(c_int) :: tmp1_
         ! manifest end
-      
-        allocate(tmp1_(x__len_))
       
       
         block
           real(c_double), allocatable :: btmp1_(:)
       
           allocate(btmp1_(x__len_))
-          tmp1_ = x
-          do tmp2_ = 1_c_int, size(tmp1_)
-            call closure1_(tmp1_(tmp2_), btmp1_(tmp2_))
+          do tmp1_ = 1_c_int, size(x)
+            call closure1_(x(tmp1_), btmp1_(tmp1_))
       
           end do
       
@@ -805,6 +801,182 @@
       
       
             res = (sum(x) + value)
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(double* const x__, const R_xlen_t x__len_);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        x = Rf_duplicate(x);
+        SETCAR(_args, x);
+        double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        
+        fn(x__, x__len_);
+        
+        return x;
+      }
+
+# sapply preserves its destination across indirect captured reads
+
+    Code
+      fn
+    Output
+      function(x) {
+          declare(type(x = double(n)))
+          backwards <- function(i) x[length(x) - i + 1L]
+          x <- sapply(seq_along(x), function(i) backwards(i))
+          x
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, x__len_) bind(c)
+        use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! sizes
+        integer(c_ptrdiff_t), intent(in), value :: x__len_
+      
+        ! args
+        real(c_double), intent(in out) :: x(x__len_)
+      
+        ! locals
+        integer(c_int) :: tmp1_
+        ! manifest end
+      
+      
+      
+        block
+          real(c_double), allocatable :: btmp1_(:)
+      
+          allocate(btmp1_(x__len_))
+          do tmp1_ = 1_c_int, x__len_
+            call closure1_(tmp1_, btmp1_(tmp1_))
+      
+          end do
+      
+      
+          x = btmp1_
+        end block
+      
+        contains
+          subroutine backwards(i, res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            integer(c_int), intent(in) :: i
+            real(c_double), intent(out) :: res
+      
+      
+            res = x(((size(x) - i) + 1_c_int))
+          end subroutine
+          subroutine closure1_(i, res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            integer(c_int), intent(in) :: i
+            real(c_double), intent(out) :: res
+      
+      
+            block
+              real(c_double) :: btmp1_
+      
+              call backwards(i, btmp1_)
+              res = btmp1_
+            end block
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(double* const x__, const R_xlen_t x__len_);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        x = Rf_duplicate(x);
+        SETCAR(_args, x);
+        double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        
+        fn(x__, x__len_);
+        
+        return x;
+      }
+
+# sapply distinguishes a callback formal from the output binding
+
+    Code
+      fn
+    Output
+      function(x) {
+          declare(type(x = double(n)))
+          x <- sapply(seq_along(x), function(x) x + 0.5)
+          x
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, x__len_) bind(c)
+        use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! sizes
+        integer(c_ptrdiff_t), intent(in), value :: x__len_
+      
+        ! args
+        real(c_double), intent(in out) :: x(x__len_)
+      
+        ! locals
+        integer(c_int) :: tmp1_
+        ! manifest end
+      
+      
+        do tmp1_ = 1_c_int, x__len_
+          call closure1_(tmp1_, x(tmp1_))
+      
+        end do
+      
+      
+        contains
+          subroutine closure1_(x, res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            integer(c_int), intent(in) :: x
+            real(c_double), intent(out) :: res
+      
+      
+            res = (x + 0.5_c_double)
           end subroutine
       end subroutine
     Code

@@ -278,7 +278,7 @@ closure_argument_is_pure <- function(e, scope) {
 
 check_closure_argument_timing <- function(call_info, proc) {
   for (nm in call_info$default_names) {
-    reads <- all.vars(call_info$args_expr[[nm]], functions = FALSE)
+    reads <- names(call_info$arg_bindings[[nm]])
     for (name in intersect(reads, proc$local_bindings)) {
       stop(
         "local closure default argument `",
@@ -290,34 +290,22 @@ check_closure_argument_timing <- function(call_info, proc) {
       )
     }
   }
-  for (nm in call_info$formal_names[call_info$args_present]) {
-    expr <- call_info$args_expr[[nm]]
-    if (!is.call(expr)) {
+  for (nm in names(call_info$arg_bindings)) {
+    if (!is.call(call_info$args_expr[[nm]])) {
       next
     }
-    argument_scope <- call_info$args_scopes[[nm]]
-    for (name in all.vars(expr, functions = FALSE)) {
-      var <- get0(name, argument_scope)
-      if (inherits(var, Variable)) {
-        binding <- scope_variable_binding(name, argument_scope)
-        if (
-          any(vapply(
-            proc$host_writes,
-            identical,
-            logical(1L),
-            binding
-          ))
-        ) {
-          stop(
-            "local closure argument `",
-            nm,
-            "` reads `",
-            name,
-            "`, which the callee may modify before forcing the argument; ",
-            "evaluate the argument in a separate statement",
-            call. = FALSE
-          )
-        }
+    bindings <- call_info$arg_bindings[[nm]]
+    for (name in names(bindings)) {
+      if (has_binding(proc$host_writes, bindings[[name]])) {
+        stop(
+          "local closure argument `",
+          nm,
+          "` reads `",
+          name,
+          "`, which the callee may modify before forcing the argument; ",
+          "evaluate the argument in a separate statement",
+          call. = FALSE
+        )
       }
     }
   }
@@ -436,9 +424,24 @@ match_closure_call_args <- function(
     stop(promise_error, call. = FALSE)
   }
 
+  # Only pure expressions reach here. Resolve each argument's dependencies
+  # once in its lexical scope for promise timing, forwarding and output reuse.
+  arg_bindings <- imap(args_expr[present_names], function(expr, nm) {
+    lookup <- args_scopes[[nm]]
+    reads <- all.vars(expr, functions = FALSE)
+    setNames(
+      lapply(reads, function(name) {
+        if (inherits(get0(name, lookup), Variable)) {
+          scope_variable_binding(name, lookup)
+        }
+      }),
+      reads
+    )
+  })
+
   default_names <- setdiff(present_names, supplied_names)
   for (nm in default_names) {
-    reads <- all.vars(args_expr[[nm]], functions = FALSE)
+    reads <- names(arg_bindings[[nm]])
     if (any(reads %in% formal_names)) {
       stop(
         "local closure default argument `",
@@ -452,7 +455,7 @@ match_closure_call_args <- function(
       if (
         inherits(var, Variable) &&
           !identical(
-            scope_variable_binding(name, args_scopes[[nm]]),
+            arg_bindings[[nm]][[name]],
             scope_fortran_binding(var@name, scope)
           )
       ) {
@@ -505,10 +508,8 @@ match_closure_call_args <- function(
   for (nm in present_names) {
     expr <- unwrap_parens(args_expr[[nm]])
     if (is.symbol(expr)) {
-      formal_vars[[nm]]@argument_binding <- scope_variable_binding(
-        as.character(expr),
-        args_scopes[[nm]]
-      )
+      name <- as.character(expr)
+      formal_vars[[nm]]@argument_binding <- arg_bindings[[nm]][[name]]
       # Pass the binding itself. The callee converts its integer storage
       # to a logical on read. A computed logical stays a LOGICAL expression.
       var <- args_f[[nm]]@value
@@ -521,7 +522,7 @@ match_closure_call_args <- function(
 
   list(
     args_expr = args_expr,
-    args_scopes = args_scopes,
+    arg_bindings = arg_bindings,
     default_names = default_names,
     args_f = args_f,
     formal_names = formal_names,

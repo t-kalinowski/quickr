@@ -150,13 +150,18 @@ compile_sapply_assignment <- function(
     out_var@logical_as_int <- res_var@logical_as_int
   }
 
+  proc <- scope_register_call(scope, proc)
+
+  out <- assignment_output(out_var, scope, hoist, proc)
+  out_target <- out$name
+
   if (!index_iterable) {
     # Named storage can be read directly when neither the callback nor the
     # result assignment can change it. Compare binding identities so writes
     # through forwarded formals and shadowed names retain their meaning.
     reuse_iterable <- !is.null(iterable_binding) &&
-      !identical(iterable_value@name, out_var@name) &&
-      !any(vapply(proc$host_writes, identical, logical(1L), iterable_binding))
+      !identical(iterable_value@name, out_target) &&
+      !has_binding(proc$host_writes, iterable_binding)
     if (reuse_iterable) {
       iterable_storage <- iterable_value
     } else {
@@ -167,20 +172,6 @@ compile_sapply_assignment <- function(
       )
       iterable_tmp_assign <- glue("{iterable_storage@name} = {iterable_val}")
     }
-  }
-
-  proc <- scope_register_call(scope, proc)
-
-  out_target <- out_var@name
-  post_stmts <- character()
-  if (out_name %in% all.vars(body(closure_obj@fun), functions = FALSE)) {
-    tmp_out <- hoist$declare_tmp(
-      mode = out_var@mode,
-      dims = out_var@dims,
-      logical_as_int = logical_as_int(out_var)
-    )
-    out_target <- tmp_out@name
-    post_stmts <- glue("{out_var@name} = {out_target}")
   }
 
   idx <- scope_unique_var(scope, "integer")
@@ -259,7 +250,7 @@ compile_sapply_assignment <- function(
     end do
     {str_flatten_lines(directives$suffix)}
     {error_check_after}
-    {str_flatten_lines(post_stmts)}
+    {out$post}
     "
   )
   finish_assignment(out_var, code, scope)
