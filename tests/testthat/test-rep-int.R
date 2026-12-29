@@ -18,6 +18,18 @@ test_that("rep.int with one index preserves a matrix row", {
   expect_quick_identical(fn, list(matrix(as.double(1:6), 3, 2), 2L))
 })
 
+test_that("a singleton section can replace a matrix element by linear index", {
+  fn <- function(x, i) {
+    declare(type(x = double(3, 2)), type(i = integer(1)))
+    x[rep.int(i, 1L)] <- 9
+    x[2L:2L] <- 8
+    x
+  }
+
+  expect_quick_identical(fn, list(matrix(as.double(1:6), 3), 5L))
+  expect_translation_snapshots(fn)
+})
+
 test_that("rep.int reads the index before evaluating the count", {
   fn <- function(x, i) {
     declare(type(x = double(n)), type(i = integer(1)))
