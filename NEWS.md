@@ -1,5 +1,8 @@
 # quickr (development version)
 
+- `runif()` now reads the count and lower bound before a later argument
+  can change them. This also preserves the number of random draws.
+
 - Matrix products and solves now read their inputs in R's order when a
   call changes a captured variable. For example, `crossprod(x, change())`
   now uses the same value of `x` as `t(x) %*% change()`.
