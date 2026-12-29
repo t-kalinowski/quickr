@@ -67,19 +67,27 @@ Consider `flag && predicate()` where the predicate draws one random number and t
 
 Use `hoist$capture()` to buffer code that needs the current statement's temporaries. Replay through `replay_into()` so a runtime guard travels with the code. Use `capture_block()` when a branch needs a shorter temporary lifetime. If a later operand fails to translate, ordered lowering preserves earlier effects before the branch reports the diagnostic.
 
-See the [lazy closure and loop snapshots](../tests/testthat/_snaps/codegen-conditionals.md).
+The binding analysis can inspect a loop source to count iterations. If parsing the source fails, leave the diagnostic to the loop statement. Otherwise a failure in `seq(1L, 2L, by = 0L)` can discard the [draw that precedes the loop](../tests/testthat/_snaps/closure-deferred-errors.md). See also the [conditional snapshots](../tests/testthat/_snaps/codegen-conditionals.md).
 
-### A call with a destination
+### A closure argument inside a loop
 
 The [assignment handler](../R/r2f-assign.R) resolves the target in the current frame and reserves its native name. For a straight-line first assignment `v <- inc(v)` inside a function with formal `v`, the call reads the argument. `finish_assignment()` installs the new local after lowering the right-hand side.
 
 Put the assignment in a loop. A single call site now needs the argument on the first iteration and the previous result on later iterations. The [binding analysis](../R/closure-bindings.R) tracks which assignments hold on every path. Both arms must assign a name to establish it after an `if`. A loop can run zero times. When a read can see either binding, the procedure initializes one [writable local](../tests/testthat/_snaps/closure-bindings.md) for the argument. Calls, callbacks and replacements all use that local.
 
+### A capture that can change
+
 For a captured `x`, first check whether a read can still reach the enclosing binding. In `for (i in seq_len(1L)) x <- 1`, the loop establishes a new scalar even if the enclosing `x` is an array. A possibly empty source or an early `break` can leave the original value visible.
 
-For `x[1L] <<- 9` followed by a loop that edits `x[i]` locally, `bind_captures()` inserts one copy between the update and the loop. Plain braces preserve that order. When the enclosing value can still change, [the first local write that runs](../vignettes/quickr-semantics.Rmd) determines which binding subsequent reads see. `local_write()` switches the generated pointer from the enclosing variable to private storage. The [procedure](../R/closure-procedure.R) records the required pointer targets for the manifest. Local array declarations use the enclosing array's size because the pointer has no association yet.
+For `x[1L] <<- 9` followed by a loop that edits `x[i]` locally, `bind_captures()` inserts one copy between the update and the loop. Plain braces preserve that order. When the enclosing value can still change, [the first local write that runs](../vignettes/quickr-semantics.Rmd) determines which binding subsequent reads see. `local_write()` switches the generated pointer from the enclosing variable to private storage. The [procedure](../R/closure-procedure.R) records the required pointer targets for the manifest.
 
-In a [parallel loop](../tests/testthat/_snaps/parallel-declare.md), workers must never switch a shared pointer or copy the entire array. The [OpenMP directives](../R/parallel.R) prepare the copy before the loop and combine a logical flag across workers. If no iteration wrote the array and there was no earlier local write, the pointer goes back to the enclosing variable.
+For `add(x)`, the formal refers to the caller's binding. If that binding can still refer to the host, [`possible_host_binding()`](../R/scope-effects.R) follows the alias when checking for writes. In `add <- function(value) value + change()`, this preserves the value read before `change()` overwrites the host. The original binding still identifies overlapping inputs and outputs.
+
+A local array declared with an `NA` axis in the enclosing function can move when another procedure assigns it a new shape. The [first local write](../R/closure-bindings.R) allocates the private copy. Until then, `read_capture()` associates the pointer with current storage at each read. Fixed-size copies can use the host shape on entry. Allocate a call result after evaluating its arguments so that the pointer refers to the right array, even if the enclosing array and the local now have different lengths.
+
+In a [parallel loop](../tests/testthat/_snaps/parallel-declare.md), workers must never switch a shared pointer or copy the entire array. The [OpenMP directives](../R/parallel.R) prepare the copy before the loop and combine a logical flag across workers. If no iteration wrote the array and there was no earlier local write, discard the copy and keep reading the enclosing variable.
+
+### A call with a destination
 
 When `x` is already local, `x <- f(x)` reads and replaces the same binding. `assignment_output()` compares the target with the arguments and the procedure's captured reads and writes. The [direct call](../R/r2f-closures.R) writes a temporary and checks for errors before copying back. The same rule protects `x <- sapply(seq_along(x), function(i) backwards(i))` if `backwards()` reads `x`. The [generated loop](../tests/testthat/_snaps/sapply-iterable-copy.md) finishes every iteration before replacing `x`.
 
@@ -107,6 +115,6 @@ Run a focused set from the package root.
 
 ```r
 devtools::test(
-  filter = "operand-order|sapply-iterable-copy|codegen-conditionals|constructor-scalar-fill"
+  filter = "closure-bindings|operand-order|sapply-iterable-copy|codegen-conditionals"
 )
 ```
