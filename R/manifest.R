@@ -175,9 +175,10 @@ subroutine_size_names <- function(args, inputs) {
   setdiff(sizes %||% character(), c(inputs, formals))
 }
 
-subroutine_manifest <- function(scope, include_errors) {
+subroutine_manifest <- function(scope, returns) {
+  include_errors <- scope_uses_errors(scope)
   inputs <- names(formals(scope_closure(scope)))
-  outputs <- unname(scope_return_var_names(scope))
+  outputs <- unname(returns)
   bindings <- scope_vars(scope)
   args <- bindings[unique(c(inputs, outputs))]
   size_names <- subroutine_size_names(args, inputs)
@@ -213,6 +214,7 @@ subroutine_manifest <- function(scope, include_errors) {
       "! manifest end"
     ),
     signature = signature,
+    arguments = args,
     local_allocations = unlist(
       lapply(vars, \(var) var$allocation),
       use.names = FALSE
