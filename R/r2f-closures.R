@@ -199,7 +199,8 @@ compile_closure_call <- function(
   }
 
   dims <- closure_result_dims(proc$result_dims, call_info, scope)
-  tmp <- hoist$declare_tmp(mode = res_var@mode, dims = dims)
+  # Argument reads can associate a pointer that supplies an extent.
+  tmp <- hoist$declare_tmp_at_point(mode = res_var@mode, dims = dims)
   # A nested procedure may forward the stored dimensions to its caller.
   # At the outermost level the expression can supply a C output or a
   # prologue allocation, where the local array may not yet exist.

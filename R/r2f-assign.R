@@ -93,6 +93,8 @@ prepare_reassignment <- function(name, target, value, scope, hoist) {
   ) {
     value@scalar_fill <- TRUE
   }
+  # The shape check can be the first read after a host reallocation.
+  read_capture(target, scope, hoist)
   check_assignment_compatible(name, target, value, hoist, scope)
   if (deferred && value@scalar_fill) {
     # A fill such as matrix(sum(out), n, m) needs the old array.
@@ -135,8 +137,9 @@ assignment_output <- function(target, scope, hoist, proc, arguments = list()) {
   if (!has_binding(accesses, binding)) {
     return(list(name = target@name, post = ""))
   }
-  # The dimension variables may have changed since the target was allocated.
-  tmp <- hoist$declare_tmp(
+  # Use the target's current storage after evaluating the arguments.
+  # A conditional capture may now refer to its own allocation.
+  tmp <- hoist$declare_tmp_at_point(
     mode = target@mode,
     dims = storage_dimension_view(target)@dims,
     logical_as_int = logical_as_int(target)

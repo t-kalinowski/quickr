@@ -83,11 +83,6 @@ scope_procedure_vars <- function(scope) {
 # copy gets its own size inquiry, even if its source later changes shape.
 storage_dimension_view <- function(var) {
   stopifnot(inherits(var, Variable), !is.null(var@name))
-  # A conditional local and its backing array have the host's entry size.
-  # Specification expressions run before its pointer has been associated.
-  if (!is.null(var@capture_storage)) {
-    return(var)
-  }
   var@dims <- lapply(seq_along(var@dims), function(axis) {
     dim <- var@dims[[axis]]
     if (
@@ -130,6 +125,11 @@ scope_read_variable <- function(name, scope, var = get0(name, scope)) {
         var@input_shape <- lapply(seq_len(var@rank), function(axis) {
           list(variable = name, axis = axis)
         })
+      }
+      # Keep the host dimensions for declarations on procedure entry.
+      # A call can ask for the actual storage once the pointer is bound.
+      if (!is.null(var@capture_storage)) {
+        return(var)
       }
       if (
         identical(scope_kind(owner), "closure_formals") || has_storage_dims(var)

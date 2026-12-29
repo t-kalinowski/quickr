@@ -12,6 +12,19 @@ has_binding <- function(bindings, binding) {
   any(vapply(bindings, identical, logical(1L), binding))
 }
 
+# A conditional local can still refer to the host, even through a chain of
+# bare arguments. Keep the local identity for output aliasing and resolve
+# the possible host only when comparing reads to host writes.
+possible_host_binding <- function(binding) {
+  if (
+    scope_is_closure(binding$scope) &&
+      !is.null(binding$scope[[binding$name]]@capture_storage)
+  ) {
+    binding$scope <- scope_root(binding$scope)
+  }
+  binding
+}
+
 bindings_overlap <- function(reads, writes) {
   any(vapply(
     reads,
