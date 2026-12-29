@@ -439,3 +439,196 @@
         return out_;
       }
 
+# numeric reductions preserve named arguments before later calls
+
+    Code
+      fn
+    Output
+      function(x) {
+          declare(type(x = double(1)))
+          change <- function() {
+            x <<- x + 1
+            3
+          }
+          c(
+            sum(x, change()),
+            prod(x, change()),
+            min(x, change()),
+            max(x, change()),
+            sum(x, 1) + change()
+          )
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, out_) bind(c)
+        use iso_c_binding, only: c_double
+        implicit none
+      
+        ! manifest start
+        ! args
+        real(c_double), intent(in out) :: x
+        real(c_double), intent(out) :: out_(5)
+        ! manifest end
+      
+      
+      
+        block
+          real(c_double) :: btmp1_
+          real(c_double) :: btmp2_
+          real(c_double) :: btmp3_
+          real(c_double) :: btmp4_
+          real(c_double) :: btmp5_
+          real(c_double) :: btmp6_
+          real(c_double) :: btmp7_
+          real(c_double) :: btmp8_
+          real(c_double) :: btmp9_
+          real(c_double) :: btmp10_
+      
+          btmp2_ = x
+          call change(btmp1_)
+          btmp4_ = x
+          call change(btmp3_)
+          btmp6_ = x
+          call change(btmp5_)
+          btmp8_ = x
+          call change(btmp7_)
+          btmp10_ = (x + 1.0_c_double)
+          call change(btmp9_)
+          out_ = [ (btmp2_ + btmp1_), (btmp4_ * btmp3_), min(btmp6_, btmp5_), max(btmp8_, btmp7_), (btmp10_ + btmp9_) ]
+        end block
+      
+        contains
+          subroutine change(res)
+            use iso_c_binding, only: c_double
+            implicit none
+      
+            real(c_double), intent(out) :: res
+      
+            x = (x + 1.0_c_double)
+            res = 3.0_c_double
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(double* const x__, double* const out___);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        x = Rf_duplicate(x);
+        SETCAR(_args, x);
+        double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        if (x__len_ != 1)
+          Rf_error("length(x) must be 1, not %0.f",
+                    (double)x__len_);
+        const R_xlen_t out___len_ = 5;
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        fn(x__, out___);
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
+# logical reductions read their arguments before later writes
+
+    Code
+      fn
+    Output
+      function(x) {
+          declare(type(x = logical(1)))
+          change <- function() {
+            x <<- !x
+            FALSE
+          }
+          c(any(x, change()), all(x, !change()))
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, out_) bind(c)
+        use iso_c_binding, only: c_int
+        implicit none
+      
+        ! manifest start
+        ! args
+        integer(c_int), intent(in out) :: x ! logical
+        integer(c_int), intent(out) :: out_(2) ! logical
+        ! manifest end
+      
+      
+      
+        block
+          logical :: btmp1_ ! logical
+          logical :: btmp2_ ! logical
+          logical :: btmp3_ ! logical
+          logical :: btmp4_ ! logical
+      
+          btmp2_ = (x/=0)
+          call change(btmp1_)
+          btmp4_ = (x/=0)
+          call change(btmp3_)
+          out_ = [ (btmp2_ .or. btmp1_), (btmp4_ .and. (.not. btmp3_)) ]
+        end block
+      
+        contains
+          subroutine change(res)
+            implicit none
+      
+            logical, intent(out) :: res ! logical
+      
+            x = (.not. (x/=0))
+            res = .false.
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(int* const x__, int* const out___);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != LGLSXP) {
+          Rf_error("typeof(x) must be 'logical', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        x = Rf_duplicate(x);
+        SETCAR(_args, x);
+        int* const x__ = LOGICAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        if (x__len_ != 1)
+          Rf_error("length(x) must be 1, not %0.f",
+                    (double)x__len_);
+        const R_xlen_t out___len_ = 2;
+        SEXP out_ = PROTECT(Rf_allocVector(LGLSXP, out___len_));
+        int* out___ = LOGICAL(out_);
+        
+        fn(x__, out___);
+        
+        UNPROTECT(1);
+        return out_;
+      }
+

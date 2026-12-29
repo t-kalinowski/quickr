@@ -539,7 +539,6 @@
           integer(c_int) :: btmp2_
       
           btmp2_ = 0_c_int
-      
           if ((mask_x/=0)) then
             if (btmp2_ == 0_c_int) then
               btmp1_ = real(x, kind=c_double)
@@ -548,7 +547,6 @@
               btmp1_ = min(btmp1_, real(x, kind=c_double))
             end if
           end if
-      
           if ((mask_y/=0)) then
             if (btmp2_ == 0_c_int) then
               btmp1_ = y
@@ -568,7 +566,6 @@
           integer(c_int) :: btmp2_
       
           btmp2_ = 0_c_int
-      
           if ((mask_x/=0)) then
             if (btmp2_ == 0_c_int) then
               btmp1_ = real(x, kind=c_double)
@@ -577,7 +574,6 @@
               btmp1_ = max(btmp1_, real(x, kind=c_double))
             end if
           end if
-      
           if ((mask_y/=0)) then
             if (btmp2_ == 0_c_int) then
               btmp1_ = y
@@ -745,9 +741,9 @@
           integer(c_int) :: btmp1_
           integer(c_int) :: btmp2_
       
-          btmp1_ = merge(x, 0_c_int, (mask/=0))
-          call change(btmp2_)
-          result = (btmp1_ + btmp2_)
+          btmp2_ = merge(x, 0_c_int, (mask/=0))
+          call change(btmp1_)
+          result = (btmp2_ + btmp1_)
         end block
       
         contains
@@ -859,7 +855,6 @@
           integer(c_int) :: btmp3_
       
           btmp3_ = 0_c_int
-      
           if ((mask/=0)) then
             if (btmp3_ == 0_c_int) then
               btmp2_ = x

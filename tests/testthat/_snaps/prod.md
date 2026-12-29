@@ -147,15 +147,8 @@
         ! manifest end
       
       
-        block
-          real(c_double) :: btmp1_
-          real(c_double) :: btmp2_
-      
-          btmp1_ = real(x, kind=c_double)
-          btmp2_ = merge(1.0_c_double, 0.0_c_double, (flag/=0))
-      out_ = [ real(x, kind=c_double), merge(1.0_c_double, 0.0_c_double, (flag/=0)), (btmp1_ * btmp2_), real(2_c_int, kind=c_double),&
-      & merge(1.0_c_double, 0.0_c_double, .true.) ]
-        end block
+      out_ = [ real(x, kind=c_double), merge(1.0_c_double, 0.0_c_double, (flag/=0)), (real(x, kind=c_double) * merge(1.0_c_double,&
+      & 0.0_c_double, (flag/=0))), real(2_c_int, kind=c_double), merge(1.0_c_double, 0.0_c_double, .true.) ]
       end subroutine
     Code
       cat(cwrapper)
@@ -239,16 +232,7 @@
         ! manifest end
       
       
-        block
-          real(c_double) :: btmp1_
-          real(c_double) :: btmp2_
-          real(c_double) :: btmp3_
-      
-          btmp1_ = product(real(x, kind=c_double))
-          btmp2_ = product(real(y, kind=c_double))
-          btmp3_ = merge(1.0_c_double, 0.0_c_double, (flag/=0))
-          out_ = (btmp1_ * btmp2_ * btmp3_)
-        end block
+        out_ = (product(real(x, kind=c_double)) * product(real(y, kind=c_double)) * merge(1.0_c_double, 0.0_c_double, (flag/=0)))
       end subroutine
     Code
       cat(cwrapper)

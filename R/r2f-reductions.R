@@ -4,8 +4,6 @@
 # - logical: any, all
 # - index: which.max, which.min
 
-# Known limitation (deferred): multi-argument reductions may lose value/mask
-# evaluation order when later arguments mutate captures or fail during lowering.
 # --- Helpers ---
 
 # Data argument names do not change a reduction. `na.rm` is the one named
@@ -45,11 +43,7 @@ is_declared_len1 <- function(f) {
 
 register_r2f_handler(
   c("max", "min", "sum", "prod"),
-  function(
-    args,
-    scope,
-    ...
-  ) {
+  function(args, scope, ..., hoist) {
     args <- normalize_reduction_args(args)
 
     call_name <- last(list(...)$calls)
@@ -72,17 +66,14 @@ register_r2f_handler(
 
     empty_extrema_message <- "min()/max() of empty inputs are not supported"
 
-    reduce_arg <- function(arg, ordered = FALSE, allow_empty = FALSE) {
+    reduce_arg <- function(arg, arg_hoist) {
       mask_hoist <- create_mask_hoist()
-      dots <- list(...)
-      arg_hoist <- if (ordered) {
-        dots$hoist$capture()
-      } else {
-        dots$hoist
-      }
-      arg_dots <- dots
-      arg_dots$hoist <- arg_hoist
-      x <- lower_masked_reduction_arg(arg, scope, mask_hoist, arg_dots)
+      x <- lower_masked_reduction_arg(
+        arg,
+        scope,
+        mask_hoist,
+        list(..., hoist = arg_hoist)
+      )
       hoisted_mask <- mask_hoist$get_hoisted()
       mask_condition <- if (!is.null(hoisted_mask)) {
         if (
@@ -119,7 +110,7 @@ register_r2f_handler(
           }
         }
 
-        if (!allow_empty) {
+        if (length(args) == 1L) {
           if (identical(nonempty, FALSE)) {
             stop(empty_extrema_message, call. = FALSE)
           }
@@ -176,73 +167,33 @@ register_r2f_handler(
         Fortran(s, Variable(x@value@mode))
       }
 
-      if (ordered) {
-        if (allow_empty) {
-          return(list(value = out, nonempty = nonempty, hoist = arg_hoist))
-        }
-        out <- hoist_unless_name(out, arg_hoist)
-        arg_hoist$replay_into(dots$hoist)
-      }
-      out
+      list(value = out, nonempty = nonempty)
     }
 
-    if (length(args) == 1) {
-      reduce_arg(args[[1]])
-    } else if (call_name %in% c("min", "max")) {
-      reduced <- lapply(args, reduce_arg, ordered = TRUE, allow_empty = TRUE)
-      if (
-        all(vapply(
-          reduced,
-          function(x) identical(x$nonempty, FALSE),
-          logical(1L)
-        ))
-      ) {
-        stop(empty_extrema_message, call. = FALSE)
-      }
+    if (length(args) == 1L) {
+      return(reduce_arg(args[[1L]], hoist)$value)
+    }
+    reduced <- capture_operands(args, scope, hoist, reduce_arg)
+    if (all(map_lgl(reduced, function(arg) identical(arg$nonempty, FALSE)))) {
+      stop(empty_extrema_message, call. = FALSE)
+    }
 
-      values <- lapply(reduced, `[[`, "value")
-      mode <- arith_join_mode(values)
-      context <- sprintf("%s()", call_name)
-      dots <- list(...)
+    # Fortran's min and max require the same type for all arguments.
+    # Include empty arguments when choosing the common mode.
+    values <- lapply(reduced, `[[`, "value")
+    mode <- arith_join_mode(values)
+    context <- sprintf("%s()", call_name)
 
-      if (
-        !any(vapply(
-          reduced,
-          function(x) is_string(x$nonempty),
-          logical(1L)
-        ))
-      ) {
-        active <- list()
-        for (i in seq_along(reduced)) {
-          if (identical(reduced[[i]]$nonempty, FALSE)) {
-            reduced[[i]]$hoist$replay_into(dots$hoist)
-            next
-          }
-          value <- hoist_unless_name(values[[i]], reduced[[i]]$hoist)
-          reduced[[i]]$hoist$replay_into(dots$hoist)
-          active[[length(active) + 1L]] <- value
-        }
-        active <- lapply(
-          active,
-          cast_to_mode,
-          mode = mode,
-          context = context
-        )
-        s <- if (length(active) == 1L) {
-          active[[1L]]
-        } else {
-          glue("{call_name}({str_flatten_commas(active)})")
-        }
-        return(Fortran(s, Variable(mode)))
-      }
-
+    # A runtime mask or length determines whether to consume this value.
+    # Update the accumulator before the next argument can change either.
+    if (any(map_lgl(reduced, function(arg) is_string(arg$nonempty)))) {
       values <- lapply(values, cast_to_mode, mode = mode, context = context)
-      result <- dots$hoist$declare_tmp(mode = mode, dims = NULL)
-      seen <- dots$hoist$declare_tmp(mode = "integer", dims = NULL)
-      dots$hoist$emit(glue("{seen@name} = 0_c_int"))
+      result <- hoist$declare_tmp(mode = mode, dims = NULL)
+      seen <- hoist$declare_tmp(mode = "integer", dims = NULL)
+      hoist$emit(glue("{seen@name} = 0_c_int"))
 
       for (i in seq_along(reduced)) {
-        reduced[[i]]$hoist$replay_into(dots$hoist)
+        reduced[[i]]$hoist$replay_into(hoist)
         nonempty <- reduced[[i]]$nonempty
         if (identical(nonempty, FALSE)) {
           next
@@ -267,44 +218,41 @@ register_r2f_handler(
             "
           )
         }
-        dots$hoist$emit(update)
+        hoist$emit(update)
       }
 
       emit_quickr_error_if(
         glue("{seen@name} == 0_c_int"),
         empty_extrema_message,
-        dots$hoist,
+        hoist,
         scope
       )
-      Fortran(result@name, result)
-    } else {
-      args <- lapply(args, reduce_arg, ordered = TRUE)
-      # Fortran's max/min require uniform argument types; cast every operand
-      # whose mode differs from the join. The + / * spellings for sum/prod
-      # don't strictly need it, but one code path beats two. Logical
-      # operands join as integer (R: max(TRUE, FALSE) is 1L).
-      mode <- arith_join_mode(args)
-      context <- sprintf("%s()", call_name)
-      args <- lapply(args, cast_to_mode, mode = mode, context = context)
-      s <- switch(
-        call_name,
-        max = glue("max({str_flatten_commas(args)})"),
-        min = glue("min({str_flatten_commas(args)})"),
-        sum = glue("({str_flatten(args, ' + ')})"),
-        prod = glue("({str_flatten(args, ' * ')})")
-      )
-      Fortran(s, Variable(mode))
+      return(Fortran(result@name, result))
     }
+
+    reduced <- replay_operands(reduced, hoist)
+    active <- keep(reduced, function(arg) arg$nonempty)
+    values <- lapply(active, function(arg) {
+      cast_to_mode(arg$value, mode, context)
+    })
+    s <- if (length(values) == 1L) {
+      values[[1L]]
+    } else {
+      switch(
+        call_name,
+        max = glue("max({str_flatten_commas(values)})"),
+        min = glue("min({str_flatten_commas(values)})"),
+        sum = glue("({str_flatten(values, ' + ')})"),
+        prod = glue("({str_flatten(values, ' * ')})")
+      )
+    }
+    Fortran(s, Variable(mode))
   }
 )
 
 register_r2f_handler(
   c("any", "all"),
-  function(
-    args,
-    scope,
-    ...
-  ) {
+  function(args, scope, ..., hoist) {
     args <- normalize_reduction_args(args)
 
     call_name <- last(list(...)$calls)
@@ -321,9 +269,14 @@ register_r2f_handler(
       return(Fortran(lit, Variable("logical")))
     }
 
-    reduce_arg <- function(arg) {
+    reduce_arg <- function(arg, arg_hoist) {
       mask_hoist <- create_mask_hoist()
-      x <- lower_masked_reduction_arg(arg, scope, mask_hoist, list(...))
+      x <- lower_masked_reduction_arg(
+        arg,
+        scope,
+        mask_hoist,
+        list(..., hoist = arg_hoist)
+      )
 
       if (!identical(x@value@mode, "logical")) {
         stop("any()/all() only implemented for logical", call. = FALSE)
@@ -416,10 +369,13 @@ register_r2f_handler(
     }
 
     if (length(args) == 1L) {
-      return(reduce_arg(args[[1L]]))
+      return(reduce_arg(args[[1L]], hoist))
     }
 
-    args <- lapply(args, reduce_arg)
+    reduced <- lower_ordered(args, scope, hoist, function(arg, h) {
+      list(value = reduce_arg(arg, h))
+    })
+    args <- lapply(reduced, `[[`, "value")
     op <- if (identical(call_name, "any")) ".or." else ".and."
     Fortran(glue("({str_flatten(args, glue(' {op} '))})"), Variable("logical"))
   }

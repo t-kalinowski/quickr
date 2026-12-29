@@ -78,3 +78,35 @@ test_that("a stored operand and an unrelated array stay in place", {
   expect_quick_identical(fn, list(c(4, 3), c(2, 1)))
   expect_translation_snapshots(fn)
 })
+
+test_that("numeric reductions preserve named arguments before later calls", {
+  fn <- function(x) {
+    declare(type(x = double(1)))
+    change <- function() {
+      x <<- x + 1
+      3
+    }
+    c(
+      sum(x, change()),
+      prod(x, change()),
+      min(x, change()),
+      max(x, change()),
+      sum(x, 1) + change()
+    )
+  }
+  expect_quick_identical(fn, -1, 6)
+  expect_translation_snapshots(fn)
+})
+
+test_that("logical reductions read their arguments before later writes", {
+  fn <- function(x) {
+    declare(type(x = logical(1)))
+    change <- function() {
+      x <<- !x
+      FALSE
+    }
+    c(any(x, change()), all(x, !change()))
+  }
+  expect_quick_identical(fn, TRUE, FALSE)
+  expect_translation_snapshots(fn)
+})

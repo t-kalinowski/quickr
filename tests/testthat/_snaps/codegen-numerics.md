@@ -684,16 +684,7 @@
       
         lo = 1_c_int
         hi = 2_c_int
-        block
-          integer(c_int) :: btmp1_
-          integer(c_int) :: btmp2_
-      
-          btmp1_ = m(1_c_int, 1_c_int)
-      
-          btmp2_ = max(btmp1_, lo)
-      
-          out_ = min(btmp2_, hi)
-        end block
+        out_ = min(max(m(1_c_int, 1_c_int), lo), hi)
       end subroutine
     Code
       cat(cwrapper)
@@ -950,18 +941,7 @@
         ! manifest end
       
       
-        block
-          real(c_double) :: btmp1_
-          real(c_double) :: btmp2_
-          real(c_double) :: btmp3_
-          real(c_double) :: btmp4_
-      
-          btmp1_ = sum(x)
-          btmp2_ = sum(y)
-          btmp3_ = product(x)
-          btmp4_ = product(y)
-          out_ = [ (btmp1_ + btmp2_), (btmp3_ * btmp4_) ]
-        end block
+        out_ = [ (sum(x) + sum(y)), (product(x) * product(y)) ]
       end subroutine
     Code
       cat(cwrapper)
@@ -1285,7 +1265,6 @@
           real(c_double) :: btmp1_(0)
       
           btmp1_ = 0.0_c_double
-      
           out_ = 5.0_c_double
         end block
       end subroutine
@@ -1348,7 +1327,6 @@
           integer(c_int) :: btmp2_
       
           btmp2_ = 0_c_int
-      
           if (size(x, kind=c_ptrdiff_t) > 0_c_ptrdiff_t) then
             if (btmp2_ == 0_c_int) then
               btmp1_ = minval(x)
@@ -1357,7 +1335,6 @@
               btmp1_ = min(btmp1_, minval(x))
             end if
           end if
-      
           if (size(y, kind=c_ptrdiff_t) > 0_c_ptrdiff_t) then
             if (btmp2_ == 0_c_int) then
               btmp1_ = minval(y)
@@ -1860,40 +1837,41 @@
       
       
         block
-          real(c_double) :: btmp1_(3)
-          real(c_double), allocatable :: btmp2_(:)
-          real(c_double) :: btmp3_
-          integer(c_int) :: btmp4_
+          real(c_double) :: btmp1_
+          real(c_double) :: btmp2_(3)
+          real(c_double), allocatable :: btmp3_(:)
+          real(c_double) :: btmp4_
+          integer(c_int) :: btmp5_
       
-          allocate(btmp2_(x__len_))
-          btmp4_ = 0_c_int
-      
-          if (btmp4_ == 0_c_int) then
-            btmp3_ = unif_rand()
-            btmp4_ = 1_c_int
+          allocate(btmp3_(x__len_))
+          btmp5_ = 0_c_int
+          btmp1_ = unif_rand()
+          if (btmp5_ == 0_c_int) then
+            btmp4_ = btmp1_
+            btmp5_ = 1_c_int
           else
-            btmp3_ = max(btmp3_, unif_rand())
+            btmp4_ = max(btmp4_, btmp1_)
           end if
-          btmp1_ = [(unif_rand(), tmp1_=1, 3)]
+          btmp2_ = [(unif_rand(), tmp1_=1, 3)]
           if (size(x, kind=c_ptrdiff_t) /= 3) then
       call quickr_set_error_msg("elementwise vector operations require equal lengths or a scalar operand; R-style recycling is not&
       & supported")
             return
           end if
-          btmp2_ = (x + btmp1_)
-          if (size(btmp2_, kind=c_ptrdiff_t) > 0_c_ptrdiff_t) then
-            if (btmp4_ == 0_c_int) then
-              btmp3_ = maxval(btmp2_)
-              btmp4_ = 1_c_int
+          btmp3_ = (x + btmp2_)
+          if (size(btmp3_, kind=c_ptrdiff_t) > 0_c_ptrdiff_t) then
+            if (btmp5_ == 0_c_int) then
+              btmp4_ = maxval(btmp3_)
+              btmp5_ = 1_c_int
             else
-              btmp3_ = max(btmp3_, maxval(btmp2_))
+              btmp4_ = max(btmp4_, maxval(btmp3_))
             end if
           end if
-          if (btmp4_ == 0_c_int) then
+          if (btmp5_ == 0_c_int) then
             call quickr_set_error_msg("min()/max() of empty inputs are not supported")
             return
           end if
-          out_ = btmp3_
+          out_ = btmp4_
         end block
       
         contains
