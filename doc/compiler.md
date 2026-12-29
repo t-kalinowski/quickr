@@ -25,15 +25,21 @@ The default operand is a value. A consumer that needs a different representation
 
 | Use | Example | What the consumer can accept |
 | --- | --- | --- |
-| `value` | `sum(numeric(n))` | An expression with its full shape |
+| `value` | `rev(numeric(n))` | An expression with its full shape |
 | `assignment` | `x <- numeric(n)` | A scalar to broadcast into the destination |
 | `fill` | `c(numeric(n), 1)` | A scalar with a count that the constructor supplies |
 | `index` | `x[(i:j)]` | A section in a subscript |
+| `reduction` | `sum(x[keep] + 1)` | A value with an optional mask |
 | `loop` | `for (i in seq_along(x))` | Bounds for a Fortran loop |
+| `reverse_loop` | `for (i in rev(seq_len(n)))` | Bounds in reverse order |
 
 [Parentheses](../R/r2f-core-handlers.R) forward the request and preserve the translated value's properties. For example, `!(x)` needs the same single conversion from integer storage as `!x`. In `x[i + j]`, the addition receives the index request and asks for ordinary values for `i` and `j`.
 
 Record shared [builtin facts](../R/builtin-facts.R) once. For example, `abs` takes one argument and is pure arithmetic. Each consumer checks what else it needs. The short-circuit handler can evaluate `abs(x) > 0` eagerly when `x` is a scalar double. A supplied closure argument can use `sqrt(abs(x))` because the argument to the square root is nonnegative. A local definition of `abs` invalidates both shortcuts.
+
+Check `is_builtin_call()` before taking a shortcut based on a name. In `t(x) %*% b` a builtin transpose can become a [BLAS flag](../R/r2f-matrix-parse.R). A local `t` must run. Similarly, [`lower_for_source()`](../R/r2f-iterables-helpers.R) resolves `rev(seq_len(n))` before binding the loop variable. A builtin sequence can supply bounds. A local `seq_len` runs once and supplies [values to visit in reverse](../tests/testthat/_snaps/for-iterables.md).
+
+Group expressions so a parent can embed them safely. For example, `all(x | y, z)` combines two operands with `.and.`. The [elementwise operator](../R/r2f-logical.R) supplies a grouped `.or.` expression. A consumer that requires a Fortran logical, such as `any(rev(x))`, uses `booleanize_logical_as_int()` because a reversed section can still refer to integer storage.
 
 ## Tracing a change
 
@@ -41,9 +47,19 @@ Record shared [builtin facts](../R/builtin-facts.R) once. For example, `abs` tak
 
 In `x + change()`, let `x` start at 2 and let `change()` set it to 5 and return 1. Translating the name `x` produces text. The generated addition would read 5 if the call ran first.
 
-[`capture_operands()`](../R/hoist.R) lowers each operand once into a buffer. The first has a pending read of the root binding for `x`. The second has a call that writes the same binding. `replay_operands()` saves 2 before emitting the call. The addition then returns 3. An unrelated write or an earlier value already stored in a temporary needs no copy. See the [generated examples](../tests/testthat/_snaps/operand-order.md).
+[`capture_operands()`](../R/hoist.R) lowers each operand once into a buffer. The first has a pending read of the root binding for `x`. The second has a call that writes the same binding. `replay_operands()` saves 2 before emitting the call. The addition then returns 3. An unrelated write or a complete operand already stored in a temporary needs no copy. See the [generated examples](../tests/testthat/_snaps/operand-order.md).
 
 Use `lower_ordered()` when an operand needs extra information such as a transpose flag. A handler with its own evaluation order can capture operands and consume them at different points. For example, the [reduction handler](../R/r2f-reductions.R) can consume each argument of a dynamic minimum before evaluating the next one.
+
+### A reduction over selected elements
+
+In `sum(x[keep] + 1)`, [`lower_selection_pair()`](../R/r2f-operators-helpers.R) requests reduction operands. The [subscript](../R/r2f-subscript.R) returns `x` with `keep` in `@mask`. Adding a scalar preserves the selection, so `sum` can use the mask directly. Two operands selected by the same mask can share it.
+
+Change `1` to a call that writes `keep`. Now `save_operand()` packs the selected values before the call. Even if the data is a temporary, the operand still needs to read the mask. In `sum(rev(x[keep]))`, `rev` asks for an ordinary value, so the subscript packs before reversal. The [snapshots](../tests/testthat/_snaps/hoist-mask.md) show which expressions allocate a temporary.
+
+### A consumer that uses only the shape
+
+Fortran can evaluate `size` without computing any array elements. In `length(runif(n))` that would skip the draws. [`lower_shape_operand()`](../R/r2f-dimensions.R) uses ordered lowering to finish pending draws before asking for a shape. The temporary belongs to the statement that needs it, including [inside a conditional branch](../tests/testthat/_snaps/runif.md).
 
 ### A lazy operand with effects
 
@@ -55,7 +71,11 @@ See the [lazy closure and loop snapshots](../tests/testthat/_snaps/codegen-condi
 
 ### A call with a destination
 
-The [assignment handler](../R/r2f-assign.R) resolves the target in the current frame and reserves its native name. In `v <- inc(v)` inside a function with formal `v`, the call still reads the argument. `finish_assignment()` installs the new local after lowering the right-hand side.
+The [assignment handler](../R/r2f-assign.R) resolves the target in the current frame and reserves its native name. For a straight-line first assignment `v <- inc(v)` inside a function with formal `v`, the call reads the argument. `finish_assignment()` installs the new local after lowering the right-hand side.
+
+Put the assignment in a loop. A single call site now needs the argument on the first iteration and the previous result on later iterations. The [binding analysis](../R/closure-bindings.R) tracks which assignments hold on every path. Both arms must assign a name to establish it after an `if`. A loop can run zero times. When a read can see either binding, the procedure initializes one [writable local](../tests/testthat/_snaps/closure-bindings.md) for the argument. Calls, callbacks and replacements all use that local.
+
+For a captured `x`, an earlier statement such as `x[1L] <<- 9` may change the value that the loop must see. The same analysis locates the first statement that can create a local `x`. Lowering inserts `x <- x` just before that statement, keeping any `declare(parallel())` next to its loop. This assumes the [enclosing binding stays stable](../vignettes/quickr-semantics.Rmd) while the local may exist.
 
 When `x` is already local, `x <- f(x)` reads and replaces the same binding. `assignment_output()` compares the target with the arguments and the procedure's captured reads and writes. The [direct call](../R/r2f-closures.R) writes a temporary and checks for errors before copying back. The same rule protects `x <- sapply(seq_along(x), function(i) backwards(i))` if `backwards()` reads `x`. The [generated loop](../tests/testthat/_snaps/sapply-iterable-copy.md) finishes every iteration before replacing `x`.
 
@@ -65,9 +85,13 @@ Keep three relationships separate. The closure finds R names where it was define
 
 ### A local with more than one writer
 
-For `z <- numeric(n)` followed by `if (flag) z <- solve(a, b)`, the initializer needs storage even when the solve is skipped. An ordinary writer keeps the prologue allocation regardless of which write appears first. A dynamic local written only through guarded [BLAS or LAPACK operations](../R/r2f-matrix-blas.R) can allocate at the write. A later write must account for an earlier branch that never ran.
+For `z <- numeric(n)` followed by `if (flag) z <- solve(a, b)`, the initializer needs storage even when the solve is skipped. The [manifest](../R/manifest.R) reads `z`'s `@allocate_at_write` property. An ordinary assignment clears it, keeping the prologue allocation in either order. A [matrix writer](../R/r2f-matrix-blas.R) can set it on a fresh dynamic local. Each subsequent matrix writer must then [ensure storage](../R/storage.R) before checking the shape, since an earlier branch may have been skipped.
 
 A [declaration](../R/sizes.R) such as `type(x = double(n))` relates `x` to `n` on entry. Rebinding `n` inside the function leaves the stored length of `x` unchanged. A reassignment must respect that length even if the original dimension name now refers to a different value.
+
+For `step <- function() x + 1`, compare `x <- step()` and `x <- (step())`. The direct call needs a temporary because `step` reads its destination. The grouped call needs a temporary for the expression. Both use the stored length of `x`. [Procedure lowering](../R/closure-procedure.R) retains the result's source dimensions. The [call site](../R/r2f-closures.R) maps a dummy's axis to the actual argument's storage. The [generated procedures](../tests/testthat/_snaps/local-closure-control-flow.md) still check the result against the supplied output.
+
+A nested procedure can forward these dimensions to its caller. At the outermost call the expression keeps the declared dimensions for output arguments and prologue allocations. They must be valid before local arrays exist.
 
 A deferred scalar fill has a separate rule. Both `<-` and `<<-` use [`prepare_reassignment()`](../R/r2f-assign.R) to evaluate the scalar and preserve any needed extent before a resize that might discard the source. Compare the [conditional writes](../tests/testthat/_snaps/codegen-conditionals.md) and [captured fills](../tests/testthat/_snaps/constructor-scalar-fill.md).
 
