@@ -115,6 +115,22 @@ test_that("another vector must match the selected length", {
   expect_quick_identical(fn, list(c(10, 20, 40), c(TRUE, TRUE, FALSE), c(1, 2)))
 })
 
+test_that("a matrix uses the selected values once per column", {
+  fn <- function(x, keep, y) {
+    declare(
+      type(x = double(n)),
+      type(keep = logical(n)),
+      type(y = double(2, 2))
+    )
+    sum(y - x[keep])
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(
+    fn,
+    list(c(10, 20, 40), c(TRUE, TRUE, FALSE), matrix(c(1, 2, 3, 4), 2L))
+  )
+})
+
 test_that("a temporary array can still have a pending mask read", {
   fn <- function(x, keep) {
     declare(type(x = double(n)), type(keep = logical(n)))

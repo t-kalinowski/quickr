@@ -486,14 +486,7 @@ conform_elementwise_operands <- function(
   scope,
   scalarize_one_by_one = TRUE
 ) {
-  if (
-    !inherits(left, Fortran) ||
-      !inherits(right, Fortran) ||
-      is.null(left@value) ||
-      is.null(right@value)
-  ) {
-    return(list(left = left, right = right))
-  }
+  stopifnot(inherits(left@value, Variable), inherits(right@value, Variable))
 
   left_scalar <- passes_as_scalar(left@value)
   right_scalar <- passes_as_scalar(right@value)
