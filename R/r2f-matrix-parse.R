@@ -6,7 +6,9 @@
 # products always return double. The standalone t() handler preserves mode.
 unwrap_transpose_arg <- function(arg, scope, ..., hoist) {
   arg_unwrapped <- unwrap_parens(arg)
-  if (is_call(arg_unwrapped, quote(t)) && length(arg_unwrapped) == 2L) {
+  if (
+    is_builtin_call(arg_unwrapped, "t", scope) && length(arg_unwrapped) == 2L
+  ) {
     inner_arg <- unwrap_parens(arg_unwrapped[[2L]])
     inner <- r2f(inner_arg, scope, ..., hoist = hoist)
     inner <- blas_double_operand(inner, "%*%")
