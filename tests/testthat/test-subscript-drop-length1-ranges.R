@@ -82,6 +82,13 @@ test_that("drop = FALSE leaves vector indexing unchanged", {
   }
   expect_quick_identical(deferred, as.double(1:3))
   expect_translation_snapshots(deferred)
+
+  ranged <- function(x) {
+    declare(type(x = double(NA)), type(y = double(NA)))
+    y <- x[2L:2L, drop = FALSE]
+    sum(y)
+  }
+  expect_quick_identical(ranged, as.double(1:3))
 })
 
 test_that("drop = TRUE drops only omitted axes known to be singletons", {
@@ -140,6 +147,17 @@ test_that("a loop can change the count after a slice", {
     out
   }
 
+  expect_quick_identical(fn, matrix(as.double(1:6), 3))
+})
+
+test_that("a later assignment cannot change the rank of an earlier slice", {
+  fn <- function(x) {
+    declare(type(x = double(3, 2)))
+    n <- 1L
+    row <- x[seq_len(n), ]
+    n <- 2L
+    row
+  }
   expect_quick_identical(fn, matrix(as.double(1:6), 3))
 })
 

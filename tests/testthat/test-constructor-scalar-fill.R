@@ -1,5 +1,40 @@
 skip_on_cran()
 
+test_that("c spreads a grouped fill once before promotion", {
+  fn <- function(n) {
+    declare(type(n = integer(1)))
+    sum(c((integer(n)), 1) + 1)
+  }
+  expect_quick_identical(fn, 3L, 0L)
+  expect_translation_snapshots(fn)
+})
+
+test_that("a later c argument cannot change a fill length", {
+  fn <- function(n) {
+    declare(type(n = integer(1)))
+    change <- function() {
+      n <<- n - 1L
+      1
+    }
+    sum(c(numeric(n), change()) + 1)
+  }
+  expect_quick_identical(fn, 3L)
+  expect_translation_snapshots(fn)
+})
+
+test_that("a fill length is read before a call outside c", {
+  fn <- function(n) {
+    declare(type(n = integer(1)))
+    change <- function() {
+      n <<- n - 1L
+      1
+    }
+    sum(c(integer(n + 1L), 1) + 1) + change()
+  }
+  expect_quick_identical(fn, 3L)
+  expect_translation_snapshots(fn)
+})
+
 test_that("nested zero fills retain types, shapes, and length errors", {
   before <- loaded_dll_paths()
   withr::defer(cleanup_new_quick_dlls(before))
@@ -125,6 +160,65 @@ test_that("fill guards retain effects before an invalid constructor", {
     expect_error(qfn(k), "invalid 'length'|empty data")
     expect_identical(runif(1L), expected)
   }
+})
+
+test_that("captured vector fills resize to dynamic and length-one shapes", {
+  fn <- function(n) {
+    declare(type(n = integer(1)), type(out = double(NA)))
+    out <- numeric(2L)
+    reset <- function() {
+      out <<- numeric(n)
+      first <- sum(out + 1)
+      out <<- numeric(1L)
+      first + sum(out + 1)
+    }
+    reset()
+  }
+  expect_quick_identical(fn, 3L, 0L, 1L)
+  expect_translation_snapshots(fn)
+})
+
+test_that("a captured fill reads the old matrix before resizing it", {
+  fn <- function(n) {
+    declare(type(n = integer(1)), type(out = double(NA, NA)))
+    out <- matrix(1, 2L, 2L)
+    reset <- function() {
+      out <<- matrix(sum(out), n, 2L)
+      sum(out)
+    }
+    reset()
+  }
+  expect_quick_identical(fn, 3L, 0L, 2L)
+  expect_translation_snapshots(fn)
+})
+
+test_that("a captured fill can derive its new length from the old one", {
+  fn <- function(n) {
+    declare(type(n = integer(1)), type(out = double(NA)))
+    out <- numeric(n)
+    grow <- function() {
+      out <<- numeric(length(out) + 1L)
+      sum(out + 1)
+    }
+    grow()
+  }
+  expect_quick_identical(fn, 2L, 0L)
+  expect_translation_snapshots(fn)
+})
+
+test_that("a fill count survives a resize of the captured source", {
+  fn <- function(n) {
+    declare(type(n = integer(1)), type(out = double(NA)))
+    out <- numeric(2L)
+    reset <- function() {
+      out <<- (numeric(n))
+      1
+    }
+    measure <- function() sum(c(numeric(length(out)), reset()) + 1)
+    measure()
+  }
+  expect_quick_identical(fn, 3L, 0L)
+  expect_translation_snapshots(fn)
 })
 
 test_that("nested fills resize captured storage through superassignment", {

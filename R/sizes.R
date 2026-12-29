@@ -167,11 +167,16 @@ declared_dim <- function(dim) {
   dim
 }
 
-dimension_symbols <- function(dim) {
+# Storage inquiries use a native name. It matters for evaluation order,
+# but is independent of the lexical symbols in the declaration.
+dimension_symbols <- function(dim, include_storage = FALSE) {
   if (is_call(dim, "quickr_storage_dim")) {
-    character()
+    if (include_storage) dim[[2L]] else character()
   } else if (is.call(dim)) {
-    unlist(lapply(as.list(dim)[-1L], dimension_symbols), use.names = FALSE)
+    unlist(
+      lapply(as.list(dim)[-1L], dimension_symbols, include_storage),
+      use.names = FALSE
+    )
   } else if (is.symbol(dim)) {
     as.character(dim)
   } else {
@@ -179,40 +184,42 @@ dimension_symbols <- function(dim) {
   }
 }
 
-# In a loop or a local function, a later write can reach this use on
-# the next iteration or call. Only trust a local's initializer if it
-# is the sole write. Count nested writes conservatively, including <<-.
-sequence_count_is_stable <- function(name, var, scope, calls) {
+# A later write matters only if it can reach this use on a subsequent
+# iteration or call. Count nested writes conservatively, including <<-.
+sequence_count_is_stable <- function(name, var, scope) {
   if (var@modified) {
     return(FALSE)
   }
-  repeated <- scope_is_closure(scope) ||
-    any(calls %in% c("for", "while", "repeat"))
-  if (var@is_arg || !repeated) {
+  if (var@is_arg) {
     return(TRUE)
   }
 
-  writes <- function(e) {
+  writes <- function(e, repeated) {
     if (!is.call(e)) {
-      return(0L)
+      return(NULL)
     }
-    target <- NULL
-    if (
-      is.symbol(e[[1L]]) &&
-        as.character(e[[1L]]) %in% c("<-", "=", "<<-", "for")
-    ) {
+    op <- if (is.symbol(e[[1L]])) as.character(e[[1L]]) else ""
+    repeated <- repeated || op %in% c("for", "while", "repeat", "function")
+    here <- NULL
+    if (op %in% c("<-", "=", "<<-", "for")) {
       target <- e[[2L]]
-      if (is_call(target, quote(`[`))) target <- target[[2L]]
+      if (is_call(target, quote(`[`))) {
+        target <- target[[2L]]
+      }
+      if (identical(target, name)) here <- repeated
     }
-    as.integer(identical(target, name)) +
-      sum(vapply(as.list(e)[-1L], writes, integer(1L)))
+    c(
+      here,
+      unlist(lapply(as.list(e)[-1L], writes, repeated), use.names = FALSE)
+    )
   }
   owner <- scope_variable_binding(as.character(name), scope)$scope
-  writes(body(scope_closure(owner))) == 1L
+  sites <- writes(body(scope_closure(owner)), scope_is_closure(scope))
+  length(sites) <= 1L || !any(sites)
 }
 
-r2size <- function(r, scope, sequence_calls = NULL) {
-  resolve <- function(x) r2size(x, scope, sequence_calls)
+r2size <- function(r, scope, sequence = FALSE) {
+  resolve <- function(x) r2size(x, scope, sequence)
   sanitize_dim <- function(dim) {
     if (is.symbol(dim) || is.call(dim)) {
       return(resolve(dim))
@@ -255,10 +262,7 @@ r2size <- function(r, scope, sequence_calls = NULL) {
         }
         # A sequence supplies its runtime length. Scalar fills still
         # need a size to allocate.
-        if (
-          !is.null(sequence_calls) &&
-            !sequence_count_is_stable(r, var, scope, sequence_calls)
-        ) {
+        if (sequence && !sequence_count_is_stable(r, var, scope)) {
           return(NA_integer_)
         }
         if ((var@is_arg && !var@modified) || identical(var@r, r)) {

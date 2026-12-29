@@ -8,28 +8,18 @@ make_c_bridge <- function(
 ) {
   stopifnot(inherits(fsub, FortranSubroutine))
 
-  closure <- fsub@closure
   scope <- fsub@scope
   uses_rng <- scope_uses_rng(scope)
-  uses_errors <- scope_uses_errors_flag(scope)
-
-  fsub_arg_names <- fsub@signature # arg names
-  closure_arg_names <- names(formals(closure)) %||% character()
-
-  c_body <- character()
+  uses_errors <- scope_uses_errors(scope)
   c_hoist <- c_bridge_hoist()
 
-  closure_arg_vars <- mget(closure_arg_names, scope)
-  closure_arg_fortran_names <- map_chr(closure_arg_vars, \(var) var@name)
-  if (!all(closure_arg_fortran_names %in% fsub_arg_names)) {
-    missing_idx <- which(!closure_arg_fortran_names %in% fsub_arg_names)
-    stop(
-      "Undeclared arguments: ",
-      str_flatten_commas(closure_arg_names[missing_idx])
-    )
-  }
-
-  # first unpack all the input vars into named C variables (including sizes and pointer)
+  # Dimensions may use either spelling of a binding. Resolve both before
+  # interpreting names like sample_len_ as generated size arguments.
+  args <- fsub@arguments
+  native <- setNames(args, map_chr(args, \(var) var@name))
+  bindings <- c(args, native[setdiff(names(native), names(args))])
+  closure_arg_names <- names(formals(fsub@closure)) %||% character()
+  closure_arg_vars <- args[closure_arg_names]
   arg_defs <- lapply(
     closure_arg_vars,
     closure_arg_c_defs,
@@ -37,140 +27,62 @@ make_c_bridge <- function(
   ) |>
     rbind("")
 
-  ## TODO, might still need to define a length size for vars where rank>1, if in checks.
-
-  # now do all size checks.
+  # Unpack every input before checking shapes that refer to later arguments.
   size_checks <- unlist(
     lapply(
       closure_arg_vars,
       closure_arg_size_checks,
-      scope = scope,
+      bindings = bindings,
       c_hoist = c_hoist
     ),
     use.names = FALSE
   )
 
-  # maybe define and allocate the output var(s)
+  # A returned input already has storage. Allocate each new result once,
+  # even when it appears in more than one position in the R result.
   n_protected <- 0L
-  return_var_names <- scope_return_var_names(scope)
   return_defs <- character()
-  # Deduplicate by the underlying variable name to avoid duplicate C defs
-  for (return_var in mget(unique(unname(return_var_names)), scope)) {
-    return_var_r_name <- return_var@r_name %||% return_var@name
-    if (!return_var_r_name %in% closure_arg_names) {
-      return_var@modified <- TRUE
-      assign(return_var_r_name, return_var, scope)
-      append(return_defs) <- return_var_c_defs(
-        return_var,
-        fsub@scope,
-        c_hoist = c_hoist
-      )
-      add(n_protected) <- 1L # allocated return var
-      if (return_var@rank > 1) {
-        add(n_protected) <- 1L # allocated _dim_sexp
-      }
+  for (var in args[setdiff(names(args), closure_arg_names)]) {
+    append(return_defs) <- return_var_c_defs(var, bindings, c_hoist = c_hoist)
+    add(n_protected) <- 1L
+    if (var@rank > 1) {
+      add(n_protected) <- 1L # allocated _dim_sexp
     }
   }
 
-  c_body <- c(arg_defs)
-  append(c_body) <- size_checks
-  append(c_body) <- return_defs
-
-  if (uses_errors) {
-    append(c_body) <- c(
-      "",
-      glue("char {quickr_error_msg_name()}[{quickr_error_msg_len()}];"),
-      glue("{quickr_error_msg_name()}[0] = '\\0';"),
-      ""
-    )
-  }
-
-  fsub_call_args <- fsub_arg_names |>
-    lapply(\(nm) {
-      if (is_quickr_error_msg(nm)) {
-        return(nm)
-      }
-      paste0(nm, if (!is_size_name(nm)) "__")
-    }) |>
-    unlist()
-
-  if (length(fsub_call_args) > 3) {
-    fsub_call_args <- paste0("\n  ", fsub_call_args)
-  }
-
-  append(c_body) <- c(
+  interface <- c_subroutine_interface(fsub, native)
+  c_body <- str_flatten_lines(
+    arg_defs,
+    size_checks,
+    return_defs,
+    if (uses_errors) {
+      c(
+        "",
+        glue("char {quickr_error_msg_name()}[{quickr_error_msg_len()}];"),
+        glue("{quickr_error_msg_name()}[0] = '\\0';"),
+        ""
+      )
+    },
     "",
     if (uses_rng) "GetRNGstate();",
-    glue("{fsub@name}({str_flatten_commas(fsub_call_args)});"),
+    glue("{fsub@name}({interface$arguments});"),
     if (uses_rng) "PutRNGstate();",
-    if (uses_errors) glue("if ({quickr_error_msg_name()}[0] != '\\0') {{"),
     if (uses_errors) {
-      indent(glue(
-        "Rf_error(\"%s\", {quickr_error_msg_name()});"
-      ))
-    },
-    if (uses_errors) "}",
-    ""
-  )
-  # Determine if the closure returns a list call or a single symbol
-  is_list_return <- is_call(last(body(closure)), quote(list))
-
-  if (length(return_var_names) == 1L && !is_list_return) {
-    return_var_r_name <- unname(return_var_names)[[1L]]
-    return_var_c_name <- scope[[return_var_r_name]]@name
-    if (n_protected > 0) {
-      append(c_body) <- glue("UNPROTECT({n_protected});")
-    }
-    append(c_body) <- glue("return {return_var_c_name};")
-  } else {
-    return_var_values <- unname(return_var_names)
-    return_var_c_names <- unname(map_chr(
-      mget(return_var_values, scope),
-      \(var) var@name
-    ))
-    provided_names <- names(return_var_names)
-    if (is.null(provided_names)) {
-      provided_names <- rep("", length(return_var_values))
-    }
-    has_any_names <- any(nzchar(provided_names))
-
-    append(c_body) <- c(
-      glue(
-        "SEXP _ans = PROTECT(Rf_allocVector(VECSXP, {length(return_var_values)}));"
-      ),
-      imap(return_var_c_names, function(nm, i) {
-        glue("SET_VECTOR_ELT(_ans, {i-1}, {nm});")
-      })
-    )
-
-    if (has_any_names) {
-      names_to_use <- provided_names
-      append(c_body) <- c(
-        glue(
-          "SEXP _names = PROTECT(Rf_allocVector(STRSXP, {length(return_var_values)}));"
-        ),
-        imap(names_to_use, function(nm, i) {
-          glue('SET_STRING_ELT(_names, {i-1}, Rf_mkChar("{nm}"));')
-        }),
-        "Rf_setAttrib(_ans, R_NamesSymbol, _names);"
+      c(
+        glue("if ({quickr_error_msg_name()}[0] != '\\0') {{"),
+        indent(glue('Rf_error("%s", {quickr_error_msg_name()});')),
+        "}"
       )
-      append(c_body) <- glue("UNPROTECT({n_protected + 2});")
-    } else {
-      append(c_body) <- glue("UNPROTECT({n_protected + 1});")
-    }
+    },
+    "",
+    emit_c_result(fsub, n_protected)
+  )
 
-    append(c_body) <- "return _ans;"
-  }
-
-  c_args <- paste("SEXP", names(formals(closure)), collapse = ", ")
-  needs_rmath <- any(grepl("R_pow(", c_body, fixed = TRUE))
-  c_body <- as_glue(str_flatten_lines(c_body))
+  needs_rmath <- grepl("R_pow(", c_body, fixed = TRUE)
 
   c_func_def <- glue(
     "{if (static) 'static ' else ''}SEXP {fsub@name}_(SEXP _args) {c_block(c_body)}"
   )
-
-  fsub_extern_decl <- fsub_extern_decl(fsub)
 
   c_headers <- str_flatten_lines(
     "#define R_NO_REMAP",
@@ -184,12 +96,44 @@ make_c_bridge <- function(
 
   as_glue(str_flatten_lines(c(
     if (headers) c_headers,
-    fsub_extern_decl,
+    interface$declaration,
     "",
     c_func_def
   )))
 }
 
+
+emit_c_result <- function(fsub, n_protected) {
+  returns <- fsub@return_names
+  vars <- fsub@arguments[unname(returns)]
+  if (!fsub@returns_list) {
+    return(c(
+      if (n_protected > 0L) glue("UNPROTECT({n_protected});"),
+      glue("return {vars[[1L]]@name};")
+    ))
+  }
+
+  labels <- names(returns)
+  has_names <- any(nzchar(labels))
+  count <- length(returns)
+  str_flatten_lines(
+    glue("SEXP _ans = PROTECT(Rf_allocVector(VECSXP, {count}));"),
+    imap(unname(vars), function(var, i) {
+      glue("SET_VECTOR_ELT(_ans, {i-1}, {var@name});")
+    }),
+    if (has_names) {
+      c(
+        glue("SEXP _names = PROTECT(Rf_allocVector(STRSXP, {count}));"),
+        imap(labels, function(label, i) {
+          glue('SET_STRING_ELT(_names, {i-1}, Rf_mkChar("{label}"));')
+        }),
+        "Rf_setAttrib(_ans, R_NamesSymbol, _names);"
+      )
+    },
+    glue("UNPROTECT({n_protected + 1L + has_names});"),
+    "return _ans;"
+  )
+}
 
 closure_arg_c_defs <- function(var, strict = TRUE) {
   name <- var@name
@@ -277,7 +221,7 @@ closure_arg_c_defs <- function(var, strict = TRUE) {
 }
 
 
-closure_arg_size_checks <- function(var, scope, c_hoist = NULL) {
+closure_arg_size_checks <- function(var, bindings, c_hoist) {
   imap(var@dims, function(d, axis) {
     # axis is either:
     #  - an integer
@@ -301,7 +245,7 @@ closure_arg_size_checks <- function(var, scope, c_hoist = NULL) {
       }
 
       d_name <- as.character(d)
-      d_var <- get0(d_name, scope)
+      d_var <- bindings[[d_name]]
       if (inherits(d_var, Variable)) {
         d_expr <- as_c_name(d_var, c_hoist = c_hoist)
         d_label <- d_name
@@ -313,11 +257,7 @@ closure_arg_size_checks <- function(var, scope, c_hoist = NULL) {
         d_label <- d_name
       }
 
-      decls <- if (!is.null(c_hoist)) {
-        c_bridge_hoist_take_pending(c_hoist)
-      } else {
-        character()
-      }
+      decls <- c_bridge_hoist_take_pending(c_hoist)
       c_lines <- c(
         decls,
         glue(
@@ -332,12 +272,8 @@ closure_arg_size_checks <- function(var, scope, c_hoist = NULL) {
     }
 
     if (is.call(d)) {
-      size.c <- dims2c(list(d), scope, c_hoist = c_hoist)[[1L]]
-      decls <- if (!is.null(c_hoist)) {
-        c_bridge_hoist_take_pending(c_hoist)
-      } else {
-        character()
-      }
+      size.c <- dims2c(list(d), bindings, c_hoist = c_hoist)[[1L]]
+      decls <- c_bridge_hoist_take_pending(c_hoist)
       c_lines <- c(
         decls,
         glue(
@@ -358,7 +294,7 @@ closure_arg_size_checks <- function(var, scope, c_hoist = NULL) {
 }
 
 
-return_var_c_defs <- function(var, scope, c_hoist = NULL) {
+return_var_c_defs <- function(var, bindings, c_hoist) {
   # The wrapper allocates the result before the Fortran body runs.
   if (any(map_lgl(var@dims, is_scalar_na))) {
     stop(
@@ -368,14 +304,10 @@ return_var_c_defs <- function(var, scope, c_hoist = NULL) {
   }
   name <- var@name
   len_name <- get_size_name(var)
-  c_dims <- dims2c(var@dims, scope, c_hoist = c_hoist)
+  c_dims <- dims2c(var@dims, bindings, c_hoist = c_hoist)
   names(c_dims) <- NULL
   c_len <- c_dims2c_len(c_dims)
-  decls <- if (!is.null(c_hoist)) {
-    c_bridge_hoist_take_pending(c_hoist)
-  } else {
-    character()
-  }
+  decls <- c_bridge_hoist_take_pending(c_hoist)
 
   c_code <- c(
     decls,
@@ -491,24 +423,21 @@ c_bridge_hoist_seq_checks <- function(hoist, from, to, by) {
 }
 
 
-as_c_name <- function(var, c_hoist = NULL) {
+as_c_name <- function(var, c_hoist) {
   stopifnot(inherits(var, Variable))
   # Preserve operand values until the enclosing size expression is coerced.
   c_type <- if (identical(var@mode, "double")) "double" else "int"
   coercion <- if (identical(c_type, "double")) "Rf_asReal" else "Rf_asInteger"
   expr <- glue("{coercion}({var@name})")
-  if (is.null(c_hoist)) {
-    return(expr)
-  }
   c_bridge_hoist_as_scalar(c_hoist, var@name, expr, c_type)
 }
 
-dims2c_length_expr <- function(arg, scope) {
+dims2c_length_expr <- function(arg, bindings) {
   if (!is.symbol(arg)) {
     stop("length() size expressions must refer to a symbol")
   }
   nm <- as.character(arg)
-  var <- get0(nm, scope)
+  var <- bindings[[nm]]
   if (!inherits(var, Variable)) {
     stop("could not resolve size: ", nm)
   }
@@ -522,7 +451,7 @@ dims2c_length_expr <- function(arg, scope) {
   paste0("(", paste0(dims, collapse = " * "), ")")
 }
 
-dims2c_dim_index_expr <- function(cl, scope) {
+dims2c_dim_index_expr <- function(cl, bindings) {
   stopifnot(is.call(cl), identical(as.character(cl[[1L]]), "["))
   if (length(cl) != 3L || !is_call(cl[[2L]], quote(dim))) {
     stop("unsupported size expression: ", deparse1(cl))
@@ -535,7 +464,7 @@ dims2c_dim_index_expr <- function(cl, scope) {
   if (!is_wholenumber(axis)) {
     stop("dim(x)[axis] requires integer axis")
   }
-  var <- get0(as.character(dim_arg), scope)
+  var <- bindings[[as.character(dim_arg)]]
   if (!inherits(var, Variable)) {
     stop("could not resolve size: ", deparse1(cl))
   }
@@ -545,7 +474,7 @@ dims2c_dim_index_expr <- function(cl, scope) {
   get_size_name(var, axis)
 }
 
-dims2c_expr <- function(e, scope, c_hoist = NULL) {
+dims2c_expr <- function(e, bindings, c_hoist) {
   if (is.null(e)) {
     return(NULL)
   }
@@ -564,17 +493,14 @@ dims2c_expr <- function(e, scope, c_hoist = NULL) {
 
   if (is.symbol(e)) {
     nm <- as.character(e)
+    var <- bindings[[nm]]
+    if (!is.null(var)) {
+      return(as_c_name(var, c_hoist = c_hoist))
+    }
     if (is_size_name(nm)) {
       return(nm)
     }
-    var <- get0(nm, scope)
-    if (!inherits(var, Variable) && inherits(scope, "quickr_scope")) {
-      var <- scope_var_by_fortran_name(scope, nm)
-    }
-    if (!inherits(var, Variable)) {
-      stop("could not resolve size: ", nm)
-    }
-    return(as_c_name(var, c_hoist = c_hoist))
+    stop("could not resolve size: ", nm)
   }
 
   if (!is.call(e)) {
@@ -585,48 +511,54 @@ dims2c_expr <- function(e, scope, c_hoist = NULL) {
   args <- as.list(e)[-1L]
 
   if (identical(op, "quickr_storage_dim")) {
-    return(dims2c_expr(args[[3L]], scope, c_hoist = c_hoist))
+    return(dims2c_expr(args[[3L]], bindings, c_hoist = c_hoist))
   }
 
   if (identical(op, "(")) {
     if (length(args) != 1L) {
       stop("unsupported size expression: ", deparse1(e))
     }
-    return(dims2c_expr(args[[1L]], scope, c_hoist = c_hoist))
+    return(dims2c_expr(args[[1L]], bindings, c_hoist = c_hoist))
   }
 
   if (identical(op, "length")) {
     if (length(args) != 1L) {
       stop("length() expects one argument")
     }
-    return(dims2c_length_expr(args[[1L]], scope))
+    return(dims2c_length_expr(args[[1L]], bindings))
   }
 
   if (identical(op, "[")) {
-    return(dims2c_dim_index_expr(e, scope))
+    return(dims2c_dim_index_expr(e, bindings))
   }
 
   if (identical(op, "nrow")) {
     if (length(args) != 1L) {
       stop("nrow() expects one argument")
     }
-    return(dims2c_dim_index_expr(call("[", call("dim", args[[1L]]), 1L), scope))
+    return(dims2c_dim_index_expr(
+      call("[", call("dim", args[[1L]]), 1L),
+      bindings
+    ))
   }
 
   if (identical(op, "ncol")) {
     if (length(args) != 1L) {
       stop("ncol() expects one argument")
     }
-    return(dims2c_dim_index_expr(call("[", call("dim", args[[1L]]), 2L), scope))
+    return(dims2c_dim_index_expr(
+      call("[", call("dim", args[[1L]]), 2L),
+      bindings
+    ))
   }
 
   if (identical(op, "quickr_seq_length")) {
-    if (length(args) != 3L || is.null(c_hoist)) {
-      stop("quickr_seq_length() requires three arguments and a C bridge hoist")
+    if (length(args) != 3L) {
+      stop("quickr_seq_length() requires three arguments")
     }
-    from <- dims2c_expr(args[[1L]], scope, c_hoist = c_hoist)
-    to <- dims2c_expr(args[[2L]], scope, c_hoist = c_hoist)
-    by <- dims2c_expr(args[[3L]], scope, c_hoist = c_hoist)
+    from <- dims2c_expr(args[[1L]], bindings, c_hoist = c_hoist)
+    to <- dims2c_expr(args[[2L]], bindings, c_hoist = c_hoist)
+    by <- dims2c_expr(args[[3L]], bindings, c_hoist = c_hoist)
     c_bridge_hoist_seq_checks(c_hoist, from, to, by)
 
     safe_by <- glue("(({by}) == 0 ? 1 : ({by}))")
@@ -641,7 +573,7 @@ dims2c_expr <- function(e, scope, c_hoist = NULL) {
     if (length(args) != 1L) {
       stop("abs() expects one argument")
     }
-    e1 <- dims2c_expr(args[[1L]], scope, c_hoist = c_hoist)
+    e1 <- dims2c_expr(args[[1L]], bindings, c_hoist = c_hoist)
     return(glue("(({e1}) < 0 ? -({e1}) : ({e1}))"))
   }
 
@@ -651,20 +583,20 @@ dims2c_expr <- function(e, scope, c_hoist = NULL) {
     }
     # a C cast to an integer type truncates toward zero, as R's
     # as.integer() does
-    e1 <- dims2c_expr(args[[1L]], scope, c_hoist = c_hoist)
+    e1 <- dims2c_expr(args[[1L]], bindings, c_hoist = c_hoist)
     return(glue("((R_xlen_t)({e1}))"))
   }
 
   if (op %in% c("+", "-", "*", "/", "%/%", "%%", "^")) {
     if (length(args) == 1L && op %in% c("+", "-")) {
-      e1 <- dims2c_expr(args[[1L]], scope, c_hoist = c_hoist)
+      e1 <- dims2c_expr(args[[1L]], bindings, c_hoist = c_hoist)
       return(glue("({op}({e1}))"))
     }
     if (length(args) != 2L) {
       stop("unsupported size expression: ", deparse1(e))
     }
-    e1 <- dims2c_expr(args[[1L]], scope, c_hoist = c_hoist)
-    e2 <- dims2c_expr(args[[2L]], scope, c_hoist = c_hoist)
+    e1 <- dims2c_expr(args[[1L]], bindings, c_hoist = c_hoist)
+    e2 <- dims2c_expr(args[[2L]], bindings, c_hoist = c_hoist)
     return(switch(
       op,
       `+` = glue("({e1} + {e2})"),
@@ -681,7 +613,12 @@ dims2c_expr <- function(e, scope, c_hoist = NULL) {
     if (!length(args)) {
       return("0")
     }
-    rendered <- lapply(args, dims2c_expr, scope = scope, c_hoist = c_hoist)
+    rendered <- lapply(
+      args,
+      dims2c_expr,
+      bindings = bindings,
+      c_hoist = c_hoist
+    )
     cmp <- if (identical(op, "min")) "<" else ">"
     reduce(rendered, \(a, b) glue("(({a}) {cmp} ({b}) ? ({a}) : ({b}))"))
   } else {
@@ -689,11 +626,11 @@ dims2c_expr <- function(e, scope, c_hoist = NULL) {
   }
 }
 
-dims2c <- function(dims, scope, c_hoist = NULL) {
+dims2c <- function(dims, bindings, c_hoist) {
   if (!length(dims) || identical(dims, list(1L))) {
     return(list(NULL, "1"))
   }
-  lapply(dims, dims2c_expr, scope = scope, c_hoist = c_hoist)
+  lapply(dims, dims2c_expr, bindings = bindings, c_hoist = c_hoist)
 }
 
 # Known limitation: literal-axis products use C integer arithmetic, so an
@@ -720,10 +657,6 @@ c_block <- function(...) {
 
 passes_as_scalar <- function(var) {
   var@rank == 0 || var@rank == 1 && identical(var@dims, list(1L))
-}
-
-passes_as_value <- function(var) {
-  passes_as_scalar(var) && isFALSE(var@modified)
 }
 
 sexptype <- function(mode) {
@@ -795,42 +728,6 @@ as_friendly_size_expression <- function(d) {
   deparse1(d)
 }
 
-closure_return_var_names <- function(closure) {
-  return_var_expr <- last(body(closure))
-  if (is.symbol(return_var_expr)) {
-    val <- as.character(return_var_expr)
-    # Return named to keep interface consistent
-    return(setNames(val, val))
-  }
-  if (is_call(return_var_expr, quote(list))) {
-    args <- as.list(return_var_expr)[-1L]
-    if (length(args) == 0L) {
-      stop("return list must contain at least one element")
-    }
-    vals <- map_chr(args, as.character)
-    nms <- names(args)
-    if (is.null(nms)) {
-      nms <- rep("", length(vals))
-    }
-    # validate names are syntactic when provided
-    if (any(nzchar(nms))) {
-      bad <- nzchar(nms) & make.names(nms) != nms
-      if (any(bad)) {
-        stop(
-          "only syntactic names are valid, encountered: ",
-          paste0(nms[bad], sep = ", ")
-        )
-      }
-    }
-    # Use provided names when present; fallback to symbol names
-    # nms <- ifelse(nzchar(nms), nms, vals)
-    return(setNames(vals, nms))
-  }
-  ## is it redundent ? new_fortran_subroutine also errors ?
-  stop("return value must be a symbol or list of symbols")
-}
-
-
 fsub_arg_var_c_type <- function(var) {
   type <- switch(
     var@mode,
@@ -840,43 +737,44 @@ fsub_arg_var_c_type <- function(var) {
     logical = "int*",
   )
 
-  # the first const declares that the pointed to values can't be modified
-  #   (the array values are read only)
-  # the second const declares that the pointer itself can't be modified
-  #   (the fsub can never move/reallocate the array, so this const is always present)
-  paste0(c(if (!var@modified) "const", type, "const"), collapse = " ")
+  # Inputs that are returned unchanged stay read-only. Newly allocated
+  # outputs are writable without marking their bindings modified.
+  read_only <- var@is_arg && !var@modified
+  paste0(c(if (read_only) "const", type, "const"), collapse = " ")
 }
 
-fsub_extern_decl <- function(fsub) {
-  fsub_arg_names <- fsub@signature # arg names
-  scope <- fsub@scope
-
-  fsub_c_sig <- map_chr(fsub_arg_names, function(name) {
-    if (is_quickr_error_msg(name)) {
-      return(glue("char* {name}"))
-    }
-    if (is_size_name(name)) {
-      type <- if (name |> endsWith("__len_")) {
-        "R_xlen_t"
-      } else {
-        "R_len_t"
-      }
-      glue("const {type} {name}")
+# Render the declaration and the call from the same ordered parameters.
+c_subroutine_interface <- function(fsub, native) {
+  params <- lapply(fsub@signature, function(name) {
+    var <- native[[name]]
+    if (!is.null(var)) {
+      type <- fsub_arg_var_c_type(var)
+      name <- paste0(name, "__")
+    } else if (is_quickr_error_msg(name)) {
+      type <- "char*"
     } else {
-      var <- scope_var_by_fortran_name(scope, name)
-      if (!inherits(var, Variable)) {
-        stop("internal error: could not resolve variable: ", name)
+      stopifnot(is_size_name(name))
+      type <- if (endsWith(name, "__len_")) {
+        "const R_xlen_t"
+      } else {
+        "const R_len_t"
       }
-      glue("{fsub_arg_var_c_type(var)} {var@name}__")
     }
+    list(declaration = glue("{type} {name}"), argument = name)
   })
-  args_sig <- if (length(fsub_c_sig) >= 3L) {
-    # one arg per line; join with a bare comma -- joining "\n  "-prefixed
-    # elements with ", " leaves a trailing space on every line
-    paste0("\n  ", fsub_c_sig, collapse = ",")
-  } else {
-    str_flatten_commas(fsub_c_sig)
-  }
+  declarations <- map_chr(params, \(param) param$declaration)
+  arguments <- map_chr(params, \(param) param$argument)
 
-  glue("extern void {fsub@name}({args_sig});")
+  signature <- if (length(declarations) >= 3L) {
+    paste0("\n  ", declarations, collapse = ",")
+  } else {
+    str_flatten_commas(declarations)
+  }
+  if (length(arguments) > 3L) {
+    arguments <- paste0("\n  ", arguments)
+  }
+  list(
+    declaration = glue("extern void {fsub@name}({signature});"),
+    arguments = str_flatten_commas(arguments)
+  )
 }

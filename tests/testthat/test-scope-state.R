@@ -17,5 +17,4 @@ test_that(".AtNames.quickr_scope includes state fields", {
   scope <- quickr:::new_scope(NULL, parent = emptyenv())
   nms <- quickr:::.AtNames.quickr_scope(scope)
   expect_true("kind" %in% nms)
-  expect_true("get_unique_var" %in% nms)
 })

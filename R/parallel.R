@@ -1,72 +1,33 @@
 # Parallel/OpenMP helpers for quickr declarations and codegen.
 
-get_pending_parallel <- function(scope) {
-  if (is.null(scope) || !inherits(scope, "quickr_scope")) {
-    return(NULL)
-  }
-  scope_get(scope, "pending_parallel")
-}
-
-has_pending_parallel <- function(scope) !is.null(get_pending_parallel(scope))
-
-set_pending_parallel <- function(scope, decl) {
-  stopifnot(inherits(scope, "quickr_scope"), is.list(decl))
-  scope_set(scope, "pending_parallel", decl)
-  invisible(scope)
-}
-
-take_pending_parallel <- function(scope) {
-  if (is.null(scope) || !inherits(scope, "quickr_scope")) {
-    return(NULL)
-  }
-  decl <- scope_get(scope, "pending_parallel")
-  scope_set(scope, "pending_parallel", NULL)
-  decl
-}
-
-mark_openmp_used <- function(scope) {
-  stopifnot(inherits(scope, "quickr_scope"))
-  root <- scope_root(scope)
-  scope_mark_uses_openmp_flag(root)
-  invisible(root)
-}
-
-scope_openmp_depth <- function(scope) {
-  if (!inherits(scope, "quickr_scope")) {
-    return(0L)
-  }
-  depth <- scope_get(scope, "openmp_depth")
-  if (is.null(depth)) {
-    0L
-  } else {
-    as.integer(depth)
-  }
-}
-
 scope_in_openmp <- function(scope) {
-  scope_openmp_depth(scope) > 0L
-}
-
-openmp_private_vars <- function(scope) {
-  if (!inherits(scope, "quickr_scope")) {
-    return(character())
-  }
-  scope_get(scope, "openmp_private_vars", character())
+  !is.null(scope_state(scope)$openmp)
 }
 
 # Parallel iterations must be independent. Private copies do not reproduce
-# serial accumulation; enclosing scalar accumulators are rejected separately.
+# serial accumulation. Enclosing scalar accumulators are checked separately.
 register_openmp_private <- function(scope, name) {
-  stopifnot(inherits(scope, "quickr_scope"), is_string(name))
-  if (!scope_in_openmp(scope)) {
-    return(invisible(scope))
+  stopifnot(is_string(name))
+  state <- scope_state(scope)
+  if (!is.null(state$openmp)) {
+    state$openmp$private <- union(state$openmp$private, name)
   }
-  scope_set(
-    scope,
-    "openmp_private_vars",
-    unique(c(openmp_private_vars(scope), name))
+  invisible()
+}
+
+# Save the entry bindings before translation adds or updates loop locals.
+openmp_entry_scalars <- function(body, loop_var, scope) {
+  names <- setdiff(all.vars(body), loop_var)
+  vars <- lapply(names, get0, envir = scope)
+  scalars <- vapply(
+    vars,
+    function(var) {
+      if (inherits(var, Variable) && passes_as_scalar(var)) var@name else ""
+    },
+    character(1L)
   )
-  invisible(scope)
+  names(scalars) <- names
+  scalars[nzchar(scalars)]
 }
 
 # Detect direct read/modify/write updates to scalars that already existed at
@@ -138,34 +99,6 @@ check_openmp_captured_writes <- function(writes) {
   invisible()
 }
 
-enter_openmp_scope <- function(scope) {
-  if (!inherits(scope, "quickr_scope")) {
-    return(NULL)
-  }
-  previous <- list(
-    depth = scope_get(scope, "openmp_depth"),
-    private_vars = scope_get(scope, "openmp_private_vars")
-  )
-  depth <- scope_openmp_depth(scope)
-  scope_set(scope, "openmp_depth", depth + 1L)
-  scope_set(scope, "openmp_private_vars", character())
-  previous
-}
-
-exit_openmp_scope <- function(scope, previous) {
-  if (!inherits(scope, "quickr_scope")) {
-    return(invisible(NULL))
-  }
-  previous_depth <- previous$depth
-  if (is.null(previous_depth)) {
-    scope_set(scope, "openmp_depth", NULL)
-  } else {
-    scope_set(scope, "openmp_depth", as.integer(previous_depth))
-  }
-  scope_set(scope, "openmp_private_vars", previous$private_vars)
-  invisible(TRUE)
-}
-
 openmp_abort <- function(message, class = "quickr_openmp_error") {
   stop(
     structure(
@@ -221,26 +154,13 @@ is_parallel_target_stmt <- function(stmt) {
   FALSE
 }
 
-check_pending_parallel_target <- function(stmt, scope) {
-  if (!has_pending_parallel(scope)) {
-    return()
-  }
-  if (is_call(stmt, quote(declare))) {
-    return()
-  }
-  if (is_parallel_target_stmt(stmt)) {
-    return()
-  }
-  stop(
-    "parallel()/omp() must be followed by a for-loop or sapply() assignment.",
-    call. = FALSE
-  )
+take_parallel <- function(hoist) {
+  directive <- hoist$parallel
+  hoist$parallel <- NULL
+  directive
 }
 
-check_pending_parallel_consumed <- function(scope) {
-  if (!has_pending_parallel(scope)) {
-    return()
-  }
+stop_parallel_target <- function() {
   stop(
     "parallel()/omp() must be followed by a for-loop or sapply() assignment.",
     call. = FALSE

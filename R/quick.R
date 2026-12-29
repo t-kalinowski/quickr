@@ -246,7 +246,7 @@ compile <- function(fsub, build_dir = tempfile(paste0(fsub@name, "-build-"))) {
   FLIBS <- FLIBS[nzchar(FLIBS)]
   link_flags <- c(LAPACK_LIBS, BLAS_LIBS, FLIBS)
 
-  use_openmp <- scope_uses_openmp_flag(fsub@scope)
+  use_openmp <- scope_uses_openmp(fsub@scope)
   suppressWarnings({
     env <- quickr_fcompiler_env(
       build_dir = build_dir,
@@ -581,6 +581,7 @@ check_all_var_names_valid <- function(fun) {
       glue_collapse(glue::backtick(clash_map), ", ", last = " and ")
     )
   }
+  invisible(fortran_nms)
 }
 
 

@@ -337,14 +337,14 @@
       
       
         block
-          real(c_double), allocatable :: btmp1_(:)
-          real(c_double) :: btmp2_
+          real(c_double) :: btmp1_
+          real(c_double), allocatable :: btmp2_(:)
       
-          allocate(btmp1_(test__len_))
-          btmp1_ = merge(x, (-x), (test/=0))
-          call change(btmp2_)
+          allocate(btmp2_(test__len_))
+          btmp2_ = merge(x, (-x), (test/=0))
+          call change(btmp1_)
           if (quickr_err_msg(1) /= c_null_char) return
-          out_ = (btmp1_ + btmp2_)
+          out_ = (btmp2_ + btmp1_)
         end block
       
         contains
@@ -804,15 +804,15 @@
       & supported")
                 return
               end if
-              if (.not. allocated(btmp5_)) allocate(btmp5_(test__dim_1_, test__dim_1_))
+              if (.not. allocated(btmp5_)) allocate(btmp5_(size(btmp4_, 1, kind=c_ptrdiff_t), size(btmp4_, 2, kind=c_ptrdiff_t)))
               where (btmp4_) btmp5_ = btmp1_
             end block
           end if
           if (any(.not. btmp4_)) then
-            if (.not. allocated(btmp5_)) allocate(btmp5_(test__dim_1_, test__dim_1_))
+            if (.not. allocated(btmp5_)) allocate(btmp5_(size(btmp4_, 1, kind=c_ptrdiff_t), size(btmp4_, 2, kind=c_ptrdiff_t)))
             where (.not. btmp4_) btmp5_ = 0.0_c_double
           end if
-          if (.not. allocated(btmp5_)) allocate(btmp5_(test__dim_1_, test__dim_1_))
+          if (.not. allocated(btmp5_)) allocate(btmp5_(size(btmp4_, 1, kind=c_ptrdiff_t), size(btmp4_, 2, kind=c_ptrdiff_t)))
           out_ = btmp5_
         end block
       
@@ -1902,7 +1902,7 @@
       
       
         !$omp parallel do
-        do tmp1_ = 1_c_int, 1_c_int
+        do tmp1_ = 1, 1_c_int
           call closure1_(tmp1_, out)
           if (quickr_err_msg(1) /= c_null_char) then
           !$omp cancel do

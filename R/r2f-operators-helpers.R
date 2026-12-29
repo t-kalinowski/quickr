@@ -8,15 +8,7 @@
 booleanize_logical_as_int <- function(x) {
   stopifnot(inherits(x, Fortran))
 
-  if (
-    is.null(x@value) ||
-      !identical(x@value@mode, "logical") ||
-      !logical_as_int(x@value)
-  ) {
-    return(x)
-  }
-
-  if (isTRUE(x@logical_booleanized)) {
+  if (!x@logical_as_int) {
     return(x)
   }
 
@@ -50,7 +42,7 @@ cast_to_mode <- function(x, mode, context = "operand") {
     ))
   }
   if (identical(from, "logical") && mode %in% c("integer", "double")) {
-    if (logical_as_int(x@value) && !isTRUE(x@logical_booleanized)) {
+    if (x@logical_as_int) {
       # bind(c) logicals are already 0/1 integer storage; relabel, or cast
       # the integer text directly for a double target.
       relabeled <- Fortran(
@@ -125,17 +117,6 @@ promote_arith_pair <- function(left, right, context = "arithmetic") {
     right <- cast_to_mode(right, mode, context)
   }
   list(left = left, right = right)
-}
-
-# Lower operands into isolated hoists and materialize call expressions into
-# the parent hoist before lowering the next operand. Nested lowering can emit
-# guards that return from the generated procedure, so sharing one hoist and
-# materializing only after every operand has been lowered can reverse R's
-# left-to-right evaluation order.
-# Used by: r2f-conditionals.R, r2f-constructors.R, lower_elementwise_operands()
-lower_operands_in_order <- function(args, scope, ..., hoist) {
-  stopifnot(!is.null(hoist))
-  lapply(args, lower_r2f_operand_in_order, scope, ..., hoist = hoist)
 }
 
 # Recognize only scalar fills whose arguments cannot have side effects.
@@ -351,9 +332,7 @@ input_dimension <- function(dim, operand, axis, scope) {
 # statement-level runtime guard; provably equal dimensions need nothing.
 # `axis` NULL compares the operand's whole size (rank-1 operands).
 #
-# `hoist` is always live: r2f() opens one per statement before dispatching
-# to a handler, and every caller forwards the one it received.
-# emit_quickr_error_if() asserts it.
+# Emit the guard into the current statement's hoist.
 # Used by: conform_elementwise_operands(), r2f-conditionals.R, r2f-matrix*.R
 guard_conformable_dims <- function(
   left_dim,
@@ -367,19 +346,11 @@ guard_conformable_dims <- function(
   right_axis = NULL,
   left_f = NULL,
   right_f = NULL,
-  checker = check_equal_dims,
-  defer_static_error = isTRUE(hoist$defer_static_shape_error)
+  checker = check_equal_dims
 ) {
-  stopifnot(
-    is_string(message),
-    is.function(checker),
-    is_bool(defer_static_error)
-  )
+  stopifnot(is_string(message), is.function(checker))
   verdict <- checker(left_dim, right_dim)
   if (!verdict$ok) {
-    if (defer_static_error) {
-      stop_deferred_branch_error(message)
-    }
     stop(message, call. = FALSE)
   }
   if (verdict$unknown) {
@@ -466,13 +437,6 @@ conform_elementwise_operands <- function(
   scope,
   scalarize_one_by_one = TRUE
 ) {
-  defer_static_error <- isTRUE(hoist$defer_static_shape_error)
-  stop_static_error <- function(message) {
-    if (defer_static_error) {
-      stop_deferred_branch_error(message)
-    }
-    stop(message, call. = FALSE)
-  }
   if (
     !inherits(left, Fortran) ||
       !inherits(right, Fortran) ||
@@ -533,8 +497,7 @@ conform_elementwise_operands <- function(
       hoist,
       scope,
       left = left,
-      right = right,
-      defer_static_error = defer_static_error
+      right = right
     )
   }
 
@@ -554,8 +517,7 @@ conform_elementwise_operands <- function(
         left = left,
         right = right,
         left_axis = axis,
-        right_axis = axis,
-        defer_static_error = defer_static_error
+        right_axis = axis
       )
     }
   } else if (
@@ -564,8 +526,9 @@ conform_elementwise_operands <- function(
       left_rank != right_rank &&
       !setequal(c(left_rank, right_rank), c(1L, 2L))
   ) {
-    stop_static_error(
-      "elementwise array operations require matching dimensions"
+    stop(
+      "elementwise array operations require matching dimensions",
+      call. = FALSE
     )
   }
 
@@ -583,8 +546,7 @@ conform_elementwise_operands <- function(
       scope,
       left = left,
       right = right,
-      right_axis = 1L,
-      defer_static_error = defer_static_error
+      right_axis = 1L
     )
     left <- hoist_unless_name(left, hoist)
     left <- reshape_vector_for_matrix(left, right_dims$rows, right_dims$cols)
@@ -598,8 +560,7 @@ conform_elementwise_operands <- function(
       scope,
       left = right,
       right = left,
-      right_axis = 1L,
-      defer_static_error = defer_static_error
+      right_axis = 1L
     )
     right <- hoist_unless_name(right, hoist)
     right <- reshape_vector_for_matrix(right, left_dims$rows, left_dims$cols)

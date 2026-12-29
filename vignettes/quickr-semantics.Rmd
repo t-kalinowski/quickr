@@ -160,6 +160,10 @@ Use dimensions determined by unchanged inputs or constants. Body-dependent
 sizes and mutation of variables used in size expressions are not generally
 tracked safely.
 
+A scalar argument can supply an output length even when its name resembles
+a generated size. For example, with `type(sample.len. = integer(1))`,
+`numeric(sample.len.)` uses the value of `sample.len.` as the length.
+
 For elementwise operations (arithmetic, comparisons, `&`, `|`),
 "compatible" means:
 
@@ -359,6 +363,8 @@ Do not rely on preserving their `dim` attribute through compiled operations.
 `byrow = TRUE`; R can infer an omitted dimension and supports row-wise filling.
 
 `c()` flattens matrix and array arguments in column-major order, as R does.
+Parentheses around a fill preserve its element count. For example,
+`c((integer(3)), 1)` gives `c(0, 0, 0, 1)`.
 `as.vector()` also drops dimensions and preserves the input type by default;
 its `"double"`, `"numeric"`, and `"integer"` modes coerce the result.
 
@@ -410,6 +416,9 @@ Local arrays declared with `NA` extents can resize on whole-array
 assignment while keeping their declared rank and type. Scalar-fill
 constructors such as `numeric(n)` and `matrix(0, n, m)` allocate the
 requested shape, reusing existing storage when its extents already match.
+This also applies to `<<-` in a local closure. For example, with
+`out = double(NA)`, `out <<- numeric(length(out) + 1L)` reads the old
+length before growing the vector and filling it with zeros.
 
 ### Empty `sapply()` results
 
@@ -451,6 +460,10 @@ result that R rejects as computationally singular.
 Use a nonnegative scalar count and scalar bounds with `runif()`. R also
 accepts a vector count and recycled vector bounds; these forms are not
 supported reliably by quickr and are not consistently rejected.
+
+The count and bounds are evaluated once, in that order. For example,
+`runif(n, x, change())` uses the original `n` and `x` even if `change()`
+assigns new values to both variables.
 
 R returns `NaN` values with a warning when `runif()` is called with
 `min > max`. quickr applies its uniform scaling formula without checking
@@ -548,6 +561,23 @@ row indices. To select a single row, evaluate `i <- f()` once and use
 `x[i, ]`. If a `seq()` subscript supplies a `by` step and the endpoints
 can differ, use a nonzero literal step in the direction of the range.
 
+For a length-one value, a valid scalar integer index can only select
+the first element. Both `x[(1L)]` and `x[i] <- v` use the scalar storage
+directly. Calls in the index still run. When the extent is known, quickr
+also checks the literal start of `seq()` and a literal index in
+`rep.int()` with a positive literal count. For example, `x[seq(2L, 2L)]`
+is a compile-time error for `x = double(1)`.
+
+In `x[i, j]`, quickr reads `x`, then `i`, then `j`. This includes the
+bounds of ranges such as `i:k`. In `x[rep.int(i, times)]`, quickr reads
+the scalar index `i` once before evaluating `times`. Parentheses preserve
+the index in `x[(rep.int(i, times))]` and `x[(i:k)]`. The same checks
+apply to grouped and ungrouped ranges.
+
+For a replacement, the right-hand side runs first. If `j` calls a function
+that modifies `x`, the replacement still updates the array read before
+evaluating the indices.
+
 Replacing elements of an input array, for example `x[i] <- value`, changes
 the function's copy. The caller's array and other arguments that share it
 remain unchanged.
@@ -625,19 +655,69 @@ runtime rebinding of function names, and mutation-sensitive argument/default
 evaluation are not fully implemented. Prefer distinct local names, simple
 captures, and arguments that do not depend on state changed by the callee.
 
+Inside a local closure, `v <- inc(v)` reads the current value of `v` and
+binds the result locally, just like `v <- (inc(v))`. This also applies to
+`v <- sapply(v, f)` when `v` is a closure argument.
+
+When a local call or an `sapply()` callback reads its destination, quickr
+keeps the old value available until the result is complete. For example,
+with `backwards <- function(i) x[length(x) - i + 1L]`, both
+`x <- sapply(seq_along(x), backwards)` and
+`x <- sapply(seq_along(x), function(i) backwards(i))` reverse `x`.
+
+The loop in `sapply(seq_along(x), f)` uses the length of the allocated
+array. Changing the variable used to declare that length leaves the
+iteration count unchanged. A local function named `seq_along` or
+`seq_len` supplies values like any other local function.
+
+A local closure can be used in different result positions. For example,
+`positive <- function(x) x > 0` can supply both a local logical value and
+a logical vector returned by `sapply(x, positive)`. quickr generates separate
+Fortran procedures when the calls need different storage, and reuses the
+procedure for calls with the same definition.
+
+A closure can take a logical input or a logical expression. With
+`flip <- function(value) !value` and a logical input `x`, both `flip(x)`
+and `flip(!x)` work. The first call passes the input's integer storage
+directly. The second passes the computed logical value.
+
 Captured arrays and ordinary array arguments retain their stored dimensions
 when a closure shadows a dimension binding. A supplied optional array argument
 cannot have inherited dimensions shadowed by a closure formal or local;
 quickr reports a compile-time error because its local copy is allocated before
 the closure body runs. Use distinct names for those dimension bindings.
 
+### Operand evaluation
+
+Arithmetic, comparison, elementwise logical operators, `c()`, `cbind()`,
+`rbind()` and `%*%` use the value of each operand before later operands
+can change its inputs. For example, if `x` starts at 2 and `change()` sets
+`x` to 5 and returns 1, `x + change()` is 3. A subsequent read of `x` sees 5.
+
+This includes fill lengths. In `c(numeric(n), change())`, the first
+argument contributes the number of zeros specified before `change()` runs.
+
+This also applies to arguments of `sum()`, `prod()`, `min()`, `max()`,
+`any()` and `all()`. For example, `sum(x, change())` uses the original `x`.
+In `min(x[mask], change())`, the first argument uses both `x` and `mask`
+as they were before the call to `change()`.
+
+The first argument of `crossprod()`, `tcrossprod()`, `outer()`, `%o%`,
+`solve()`, `forwardsolve()` and `backsolve()` keeps its value across calls
+in the second argument. In `qr.solve(a, b, tol)`, R evaluates `a` and
+`tol` for the factorization before reading `b`. quickr follows that order.
+
 ### `ifelse()` {#ifelse}
+
+Both branches use the same original selector. For example, if `change()`
+modifies `mask`, `ifelse(mask, change(), x)` still selects elements and
+sizes its result using the mask from before the call.
 
 Selected values are captured before later operands can change the selector or
 branch inputs. For example, `ifelse(TRUE, x, 0) + change_x()` uses the value of
 `x` before `change_x()` runs. Pure selections with proven matching shapes avoid
-temporary masks and extra scans; a selection used directly as an assignment or
-return value also avoids a result temporary.
+temporary masks and extra scans. They can stay inline in larger expressions
+such as `ifelse(x > 0, x, -x) + 1` when no later operand changes an input.
 
 Differences include:
 
@@ -674,6 +754,9 @@ to already be logical and errors otherwise.
 
 `any()` and `all()` likewise require logical operands instead of coercing numeric inputs as R does.
 
+Parentheses preserve the logical value of an input. For example, `!(x)` and
+`!x` give the same result for a logical `x`.
+
 `&&` and `||` otherwise follow R's scalar semantics: operands must be
 length 1 (a compile error when the length is known, or a runtime error
 when it is not), and they short-circuit — the right operand is evaluated only
@@ -704,6 +787,10 @@ defaults retain their existing conservative set of pure operators.
 Calls with effectful expressions such as `pair(runif(1), 2)`, expressions
 that need runtime guards, or unproven domains such as `ignore(sqrt(x))`
 are compile errors, even if the closure does not use that argument.
+For example, `ignore(sum(1, a + b))` is accepted when `a` and `b` share
+a declared length `n`. With independent lengths `n` and `m`, the addition
+needs a runtime check and quickr rejects the call.
+
 A compound argument also cannot read a captured binding that the callee
 may modify before forcing it. A shadowing formal is allowed when its supplied
 value is independent of that binding; passing the modified binding through

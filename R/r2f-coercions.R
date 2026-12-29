@@ -12,9 +12,9 @@ r2f_handlers[["as.double"]] <- function(
   stopifnot(length(args) == 1L)
   x <- r2f(args[[1L]], scope, ..., hoist = hoist)
   if (identical(x@value@mode, "complex")) {
-    stop_static_mode_error(
+    stop(
       "as.double() does not support complex input; imaginary parts would be discarded",
-      hoist
+      call. = FALSE
     )
   }
   x <- maybe_cast_double(x)
@@ -52,9 +52,9 @@ r2f_handlers[["as.integer"]] <- function(
         Fortran(glue("merge(1_c_int, 0_c_int, {arg})"), out_val)
       }
     },
-    stop_static_mode_error(
+    stop(
       "as.integer() only implemented for logical, integer, and double",
-      hoist
+      call. = FALSE
     )
   )
 
@@ -83,8 +83,7 @@ r2f_handlers[["as.vector"]] <- function(args, scope = NULL, ..., hoist = NULL) {
   if (mode %in% c("double", "numeric", "integer")) {
     # as.vector() uses built-in coercions regardless of local bindings.
     coercion <- if (mode == "integer") quote(as.integer) else quote(as.double)
-    handler <- get_r2f_handler(coercion)
-    return(handler(list(x_arg), scope, ..., hoist = hoist))
+    return(invoke_handler(coercion, list(x_arg), scope, ..., hoist = hoist))
   }
   if (!mode %in% c("any", "logical", "complex")) {
     stop(

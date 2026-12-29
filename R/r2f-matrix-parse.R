@@ -9,7 +9,7 @@ unwrap_transpose_arg <- function(arg, scope, ..., hoist) {
   if (is_call(arg_unwrapped, quote(t)) && length(arg_unwrapped) == 2L) {
     inner_arg <- unwrap_parens(arg_unwrapped[[2L]])
     inner <- r2f(inner_arg, scope, ..., hoist = hoist)
-    inner <- blas_double_operand(inner, "%*%", hoist)
+    inner <- blas_double_operand(inner, "%*%")
     if (inner@value@rank == 2L) {
       return(list(value = inner, trans = "T"))
     } else if (inner@value@rank == 1L) {
@@ -30,7 +30,7 @@ unwrap_transpose_arg <- function(arg, scope, ..., hoist) {
     }
   }
   value <- r2f(arg, scope, ..., hoist = hoist)
-  value <- blas_double_operand(value, "%*%", hoist)
+  value <- blas_double_operand(value, "%*%")
   list(value = value, trans = "N")
 }
 

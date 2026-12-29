@@ -120,9 +120,9 @@ r2f_handlers[["^"]] <- function(args, scope, ..., hoist = NULL) {
 # effects. Preserving those effects before the unsupported-input error is deferred.
 r2f_handlers[["%%"]] <- function(args, scope, ..., hoist = NULL) {
   if (is_literal_zero_divisor(args[[2L]])) {
-    stop_static_mode_error(
+    stop(
       "`%%` does not support a literal zero divisor",
-      hoist
+      call. = FALSE
     )
   }
   .[left, right] <- lower_elementwise_operands(args, scope, ..., hoist = hoist)
@@ -131,7 +131,7 @@ r2f_handlers[["%%"]] <- function(args, scope, ..., hoist = NULL) {
   mode <- arith_join_mode(left, right)
   if (identical(mode, "complex")) {
     # Fortran modulo() has no complex form; R refuses too.
-    stop_static_mode_error("unimplemented complex operation", hoist)
+    stop("unimplemented complex operation", call. = FALSE)
   }
   left <- cast_to_mode(left, mode, "%%")
   right <- cast_to_mode(right, mode, "%%")
@@ -143,9 +143,9 @@ r2f_handlers[["%%"]] <- function(args, scope, ..., hoist = NULL) {
 
 r2f_handlers[["%/%"]] <- function(args, scope, ..., hoist = NULL) {
   if (is_literal_zero_divisor(args[[2L]])) {
-    stop_static_mode_error(
+    stop(
       "`%/%` does not support a literal zero divisor",
-      hoist
+      call. = FALSE
     )
   }
   .[left, right] <- lower_elementwise_operands(args, scope, ..., hoist = hoist)
@@ -167,7 +167,7 @@ r2f_handlers[["%/%"]] <- function(args, scope, ..., hoist = NULL) {
       )
       real_floor_expr(q)
     },
-    stop_static_mode_error("%/% only implemented for numeric types", hoist)
+    stop("%/% only implemented for numeric types", call. = FALSE)
   )
 
   Fortran(expr, out_val)

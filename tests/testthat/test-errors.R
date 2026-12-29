@@ -101,6 +101,19 @@ test_that("reserved or underscored names are rejected", {
   )
 })
 
+test_that("even unused closure formals need distinct Fortran names", {
+  fn <- function(x) {
+    declare(type(x = double(1)))
+    first <- function(a.b, a_b) a.b
+    first(x, 0)
+  }
+  expect_error(
+    quick(fn),
+    "local closure arguments map to the same Fortran name: a.b -> a_b, a_b -> a_b",
+    fixed = TRUE
+  )
+})
+
 test_that("closure return mode must match output mode", {
   expect_error(
     quick(function(x) {
@@ -114,16 +127,26 @@ test_that("closure return mode must match output mode", {
   )
 })
 
-test_that("closure must return scalar for scalar outputs", {
-  expect_error(
-    quick(function(x) {
-      declare(type(x = double(3)))
-      s <- 0
+test_that("a closure result must match its destination shape", {
+  compile_assignment <- function(n, dest) {
+    fn <- eval(bquote(function(x) {
+      declare(type(x = double(.(n))))
       compute <- function() x
-      s <- compute()
-      s
-    }),
-    "closure must return a scalar"
+      out <- .(dest)
+      out <- compute()
+      out
+    }))
+    quick(fn)
+  }
+
+  expect_error(compile_assignment(3, 0), "closure must return a scalar")
+  expect_error(
+    compile_assignment(1, quote(double(3))),
+    "closure must return an array for array outputs"
+  )
+  expect_error(
+    compile_assignment(3, quote(matrix(0, 3, 1))),
+    "closure result rank does not match output rank"
   )
 })
 

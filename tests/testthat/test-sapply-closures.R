@@ -401,19 +401,27 @@ test_that("local closure purity respects shadowed operators", {
 })
 
 test_that("local closure calls reject guarded argument promises", {
-  fn <- function(a, b) {
-    declare(type(a = double(n)), type(b = double(m)))
-    ignore <- function(x) {
-      1L
-    }
-    ignore(a + b)
+  for (expr in alist(a + b, sum(1, a + b), prod(a + b, 2))) {
+    fn <- eval(bquote(function(a, b) {
+      declare(type(a = double(n)), type(b = double(m)))
+      ignore <- function(x) 1L
+      ignore(.(expr))
+    }))
+
+    expect_identical(fn(c(1, 2), c(3, 4, 5)), 1L)
+    expect_error(
+      quick(fn),
+      "local closure calls only support pure argument expressions",
+      fixed = TRUE
+    )
   }
 
-  expect_error(
-    quick(fn),
-    "local closure calls only support pure argument expressions",
-    fixed = TRUE
-  )
+  shared <- function(a, b) {
+    declare(type(a = double(n)), type(b = double(n)))
+    twice <- function(x) x * 2
+    twice(sum(1, a + b))
+  }
+  expect_quick_identical(shared, list(c(1, 2), c(3, 4)))
 })
 
 test_that("local closure arguments accept safe scalar expressions", {

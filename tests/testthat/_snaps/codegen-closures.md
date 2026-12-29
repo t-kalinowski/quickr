@@ -1188,7 +1188,7 @@
         block
           real(c_double), allocatable :: btmp1_(:)
       
-          allocate(btmp1_(x__len_))
+          allocate(btmp1_(size(x, 1, kind=c_ptrdiff_t)))
           call add_one(x, btmp1_)
           if (quickr_err_msg(1) /= c_null_char) return
           x = btmp1_
@@ -1447,8 +1447,8 @@
         real(c_double), intent(out) :: out_
       
         ! locals
-        integer(c_int) :: values(2)
         integer(c_int) :: tmp1_
+        integer(c_int) :: values(2)
         real(c_double) :: draw
         ! manifest end
       
@@ -1462,7 +1462,7 @@
       
       
       
-        do tmp1_ = 1_c_int, 2_c_int
+        do tmp1_ = 1, 2_c_int
           call step(tmp1_, values(tmp1_))
           if (quickr_err_msg(1) /= c_null_char) return
         end do

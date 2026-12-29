@@ -39,16 +39,6 @@ test_that("openmp_makevars_lines errors when linker flags are missing", {
   )
 })
 
-test_that("get_pending_parallel returns NULL for NULL or non-scope", {
-  expect_null(quickr:::get_pending_parallel(NULL))
-  expect_null(quickr:::get_pending_parallel(list()))
-})
-
-test_that("take_pending_parallel returns NULL for NULL or non-scope", {
-  expect_null(quickr:::take_pending_parallel(NULL))
-  expect_null(quickr:::take_pending_parallel(list()))
-})
-
 test_that("parse_parallel_decl errors when arguments provided", {
   e <- quote(parallel(foo))
   expect_error(

@@ -57,3 +57,93 @@ registered_fun_name <- function(expr, fun) {
   }
   name
 }
+
+
+# --- Handler Lookup ---
+
+get_r2f_handler <- function(name) {
+  stopifnot("All functions called must be named as symbols" = is.symbol(name))
+  get0(name, r2f_handlers) %||%
+    stop("Unsupported function: ", name, call. = FALSE)
+}
+
+
+# Look up the executable function after reading the registered signature.
+# Coverage can rebind a named function to a wrapper with only ... formals.
+resolve_handler_fun <- function(handler) {
+  if (inherits(handler, R2FHandler) && is_string(handler@fun_name)) {
+    return(get(
+      handler@fun_name,
+      envir = environment(handler),
+      mode = "function"
+    ))
+  }
+  handler
+}
+
+
+# Registered handlers can opt out of matching or supply a signature.
+# Otherwise match the visible R function, using the default method for
+# generics such as seq(). Leave primitives and special forms as written.
+match_handler_call <- function(call, callable, handler) {
+  fun <- if (inherits(handler, R2FHandler)) handler@match_fun
+  if (is.null(fun)) {
+    search <- parent.env(globalenv())
+    fun <- get0(callable, search, mode = "function")
+    if ("UseMethod" %in% all.names(body(fun))) {
+      fun <- get0(
+        paste0(callable, ".default"),
+        search,
+        mode = "function",
+        ifnotfound = fun
+      )
+    }
+  }
+  if (typeof(fun) == "closure") match.call(fun, call) else call
+}
+
+invoke_handler <- function(
+  callable,
+  ...,
+  handler = get_r2f_handler(callable),
+  use = "value"
+) {
+  # A request belongs to this operand. Only handlers that declare it
+  # receive it, so forwarding ... cannot pass it on to a child.
+  if ("request" %in% names(formals(handler))) {
+    request <- list(op = as.character(callable), use = use)
+    return(run_handler(handler, ..., request = request))
+  }
+  run_handler(handler, ...)
+}
+
+run_handler <- function(handler, ...) {
+  handler <- resolve_handler_fun(handler)
+  if (!isTRUE(getOption("quickr.r2f.debug"))) {
+    return(handler(...))
+  }
+  result <- try(handler(...))
+  if (inherits(result, "try-error")) {
+    debugonce(handler)
+    handler(...)
+  }
+  result
+}
+
+dest_supported_for_call <- function(call) {
+  call <- unwrap_parens(call)
+  if (!is.call(call) || !is.symbol(call[[1L]])) {
+    return(FALSE)
+  }
+  handler <- r2f_handlers[[as.character(call[[1L]])]]
+  inherits(handler, R2FHandler) && handler@dest_supported
+}
+
+# --- Default Handlers ---
+
+.r2f_handler_not_implemented_yet <- function(e, scope, ...) {
+  stop(
+    gettextf("'%s' is not implemented yet", as.character(e[[1L]])),
+    call. = FALSE
+  )
+}

@@ -8,60 +8,6 @@ ifelse_branch_shape_msg <- paste0(
   "R-style recycling is not supported"
 )
 
-# Conservative classifier for expressions whose evaluation timing is not
-# observable. It lets ifelse() keep safe branches inline and local closures
-# accept actual values without pretending to implement R promise semantics.
-r2f_pure_operators <- c(
-  "(",
-  "!",
-  "&",
-  "|",
-  "<",
-  "<=",
-  ">",
-  ">=",
-  "==",
-  "!=",
-  "+",
-  "-",
-  "*",
-  "abs"
-)
-
-r2f_expression_is_pure <- function(e, scope) {
-  if (is.null(e) || identical(e, quote(NULL))) {
-    return(TRUE)
-  }
-  if (is.symbol(e)) {
-    var <- get0(as.character(e), scope)
-    return(!inherits(var, Variable) || is.null(var@optional_dummy))
-  }
-  if (is.atomic(e)) {
-    return(TRUE)
-  }
-  if (!is.call(e) || !is.symbol(e[[1L]])) {
-    return(FALSE)
-  }
-  op <- as.character(e[[1L]])
-  if (!op %in% r2f_pure_operators) {
-    return(FALSE)
-  }
-  if (inherits(get0(op, scope), LocalClosure)) {
-    return(FALSE)
-  }
-  all(vapply(as.list(e)[-1L], r2f_expression_is_pure, logical(1L), scope))
-}
-
-# Booleanizing a bind(c) logical preserves its storage shape. Use that storage
-# when proving dimensions, before the selector becomes a temporary array.
-ifelse_shape_operand <- function(x) {
-  if (isTRUE(x@logical_booleanized) && !is.null(x@value@name)) {
-    Fortran(x@value@name, x@value)
-  } else {
-    x
-  }
-}
-
 ifelse_branch_shape_is_known <- function(branch, mask, scope) {
   if (
     passes_as_scalar(branch@value) ||
@@ -69,8 +15,8 @@ ifelse_branch_shape_is_known <- function(branch, mask, scope) {
   ) {
     return(TRUE)
   }
-  branch <- ifelse_shape_operand(branch)
-  mask <- ifelse_shape_operand(mask)
+  branch <- shape_operand(branch)
+  mask <- shape_operand(mask)
   all(vapply(
     seq_len(mask@value@rank),
     function(axis) {
@@ -99,10 +45,8 @@ ifelse_branch_shape_is_known <- function(branch, mask, scope) {
 # natively; a non-scalar branch must match `test`'s shape, because
 # merge() requires conformable arguments and a runtime mismatch would
 # read past the shorter branch. Per axis, guard_conformable_dims()
-# applies the framework policy: statically unequal dims are a compile
-# error; symbolic dims get a statement-level runtime size guard, emitted
-# into `hoist` -- always a live hoist context, since r2f() substitutes a
-# fresh one before dispatching to any handler.
+# rejects statically unequal dimensions during compilation. Symbolic
+# dimensions get a runtime size guard in the current statement's hoist.
 check_ifelse_branch_shape <- function(branch, mask, hoist, scope) {
   if (passes_as_scalar(branch@value)) {
     return(invisible())
@@ -110,8 +54,8 @@ check_ifelse_branch_shape <- function(branch, mask, hoist, scope) {
   if (branch@value@rank != mask@value@rank) {
     stop(ifelse_branch_shape_msg, call. = FALSE)
   }
-  branch <- ifelse_shape_operand(branch)
-  mask <- ifelse_shape_operand(mask)
+  branch <- shape_operand(branch)
+  mask <- shape_operand(mask)
   for (axis in seq_len(mask@value@rank)) {
     guard_conformable_dims(
       dim_or_one(branch, axis),
@@ -134,12 +78,14 @@ check_ifelse_branch_shape <- function(branch, mask, hoist, scope) {
 r2f_handlers[["ifelse"]] <- function(args, scope, ..., hoist = NULL) {
   # Known issue: branch bindings can leak into the shared compiler scope.
   # Keep assignments and declarations separate; branch scope isolation is deferred.
-  mask <- lower_operands_in_order(
+  test_operand <- capture_operands(
     args[1L],
     scope,
-    ...,
-    hoist = hoist
+    hoist,
+    function(arg, h) list(value = r2f(arg, scope, ..., hoist = h))
   )[[1L]]
+  test_operand$hoist$replay_into(hoist)
+  mask <- test_operand$value
 
   # Known limitation: static diagnostics in both branches are checked during
   # lowering, even when R would skip a branch. Deferring these errors is separate
@@ -154,8 +100,8 @@ r2f_handlers[["ifelse"]] <- function(args, scope, ..., hoist = NULL) {
     )
   }
 
-  yes <- lower_branch(args[[2L]])
-  no <- lower_branch(args[[3L]])
+  branches <- scope_capture_writes(scope, lapply(args[2:3], lower_branch))
+  .[yes, no] <- branches$value
   tsource <- yes$value
   fsource <- no$value
 
@@ -192,37 +138,27 @@ r2f_handlers[["ifelse"]] <- function(args, scope, ..., hoist = NULL) {
     promoted <- promote_operands(list(tsource, fsource), context = "ifelse()")
     .[tsource, fsource] <- promoted$args
     mask <- booleanize_logical_as_int(mask)
-    selection <- Fortran(
+    # MERGE still reads all three inputs. An enclosing operand can save
+    # the result if a later write would change one of them.
+    hoist$pending_reads <- c(
+      hoist$pending_reads,
+      test_operand$reads,
+      yes$hoist$pending_reads,
+      no$hoist$pending_reads
+    )
+    return(Fortran(
       glue("merge({tsource}, {fsource}, {mask})"),
       Variable(promoted$mode, mask@value@dims)
-    )
-    # Enclosing expressions can hoist a later closure call that changes the
-    # selector or branch bindings. Capture nested selections before lowering
-    # those operands. Direct statement/assignment selections have no later
-    # operands and can still write their destination without a temporary.
-    calls <- list(...)$calls
-    parent <- parent_call_name(calls[calls != "("])
-    if (!parent %in% c("", "<-", "=", "<<-")) {
-      selection <- hoist_unless_name(selection, hoist)
-    }
-    return(selection)
+    ))
   }
 
   mask_code <- trimws(as.character(mask))
-  # Known limitation: a branch can mutate a named mask or its symbolic
-  # extents through a local closure. Freezing both before branch evaluation
-  # requires broader ifelse() allocation changes and remains deferred.
-  if (is.null(mask@value@name) || !identical(mask_code, mask@value@name)) {
-    # Keep the selector in the parent statement block. Nested block hoists
-    # share its temporary-name counter, including branches already lowered.
-    mask_tmp <- hoist$declare_tmp(
-      mode = mask@value@mode,
-      dims = mask@value@dims,
-      logical_as_int = logical_as_int(mask@value) &&
-        !isTRUE(mask@logical_booleanized)
-    )
-    hoist$emit(glue("{mask_tmp@name} = {mask}"))
-    mask <- Fortran(mask_tmp@name, mask_tmp)
+  # Both branch guards and both WHERE statements use the original mask.
+  if (
+    !identical(mask_code, mask@value@name) ||
+      bindings_overlap(test_operand$reads, branches$writes)
+  ) {
+    mask <- save_operand(mask, hoist)
   }
 
   materialize_branch <- function(branch) {
@@ -248,6 +184,7 @@ r2f_handlers[["ifelse"]] <- function(args, scope, ..., hoist = NULL) {
   check_ifelse_branch_shape(tsource, mask, yes$hoist, scope)
   check_ifelse_branch_shape(fsource, mask, no$hoist, scope)
 
+  mask_storage <- mask@value
   mask <- booleanize_logical_as_int(mask)
 
   # Both branches share one promoted result mode and the selector's shape.
@@ -256,7 +193,7 @@ r2f_handlers[["ifelse"]] <- function(args, scope, ..., hoist = NULL) {
   promoted <- promote_operands(list(tsource, fsource), context = "ifelse()")
   .[tsource, fsource] <- promoted$args
   mode <- promoted$mode
-  result <- hoist$declare_tmp(mode = mode, dims = mask@value@dims)
+  result <- hoist$declare_tmp(mode = mode, dims = mask_storage@dims)
 
   if (passes_as_scalar(mask@value)) {
     hoist$emit(glue("if ({mask}) then"))
@@ -265,22 +202,25 @@ r2f_handlers[["ifelse"]] <- function(args, scope, ..., hoist = NULL) {
     hoist$emit(indent(no$hoist$render(glue("{result@name} = {fsource}"))))
     hoist$emit("end if")
   } else {
+    # A dimension variable can change after the mask has been allocated.
+    # Allocate after the selected branch's guard, using the mask's extent.
+    allocate <- hoist$allocation_guard_at_point(result, like = mask_storage)
     selectors <- list(mask, glue(".not. {mask}"))
-    branches <- list(tsource, fsource)
+    sources <- list(tsource, fsource)
     branch_hoists <- list(yes$hoist, no$hoist)
-    for (i in seq_along(branches)) {
+    for (i in seq_along(sources)) {
       selector <- selectors[[i]]
       hoist$emit(glue("if (any({selector})) then"))
       assignment <- c(
-        hoist$allocation_guard_at_point(result),
-        glue("where ({selector}) {result@name} = {branches[[i]]}")
+        allocate,
+        glue("where ({selector}) {result@name} = {sources[[i]]}")
       )
       hoist$emit(indent(branch_hoists[[i]]$render(assignment)))
       hoist$emit("end if")
     }
     # Neither branch runs for an empty selector. The result still needs valid
     # zero-length storage before an enclosing expression or assignment uses it.
-    hoist$emit(hoist$allocation_guard_at_point(result))
+    hoist$emit(allocate)
   }
 
   Fortran(result@name, result)

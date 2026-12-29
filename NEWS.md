@@ -1,5 +1,85 @@
 # quickr (development version)
 
+- Reads and replacements such as `x[(1L)]` and `x[i] <- v` now compile
+  when `x` has length one and `i` is a valid scalar index. Literal starts
+  of `seq()` and literal indices repeated a positive number of times by
+  `rep.int()` are checked against known extents.
+
+- Parentheses preserve the role of an index, including in
+  `x[(rep.int(i, n))]`. Grouped ranges get the same checks as bare
+  ranges. Pure nested selections such as `ifelse(x > 0, x, -x) + 1`
+  can avoid allocating an intermediate array.
+
+- Local closures can resize captured arrays with deferred dimensions
+  using `out <<- numeric(n)` or `out <<- matrix(sum(out), n, 2L)`.
+  The old contents and dimensions stay available while evaluating the fill.
+
+- `c(numeric(n), change())` now uses the original length when `change()`
+  modifies `n`.
+
+- `c((integer(n)), 1)` now contributes exactly `n` zeros. Parentheses
+  around a fill also preserve its length in `array()` and `matrix()`.
+
+- In `x[rep.int(i, times)]`, changing `i` while evaluating `times` now
+  leaves the repeated index unchanged.
+
+- `sapply(seq_along(x), f)` now visits every element of `x` after its
+  dimension variable changes. A local function named `seq_along` or
+  `seq_len` supplies its actual values to the callback.
+
+- `ifelse()` now uses the original selector and its stored length even
+  when a branch changes the selector or reassigns a dimension variable.
+
+- Subscripts now read the array and each index in order. For example,
+  `x[i, change()]` uses the previous row if `change()` reassigns `i`.
+  Replacement preserves the original array across writes in the indices.
+
+- `runif()` now reads the count and lower bound before a later argument
+  can change them. This also preserves the number of random draws.
+
+- Matrix products and solves now read their inputs in R's order when a
+  call changes a captured variable. For example, `crossprod(x, change())`
+  now uses the same value of `x` as `t(x) %*% change()`.
+
+- `sum()`, `prod()`, `min()`, `max()`, `any()` and `all()` now read each
+  argument before later calls can change it. An error in a later argument
+  of `min()` or `max()` no longer skips earlier random draws.
+
+- Arithmetic, comparisons, `c()` and matrix multiplication now preserve
+  earlier operands when a later call changes a captured variable. If
+  `change()` sets `x` to 5 and returns 1, `x + change()` with `x = 2`
+  now returns 3 instead of 6.
+
+- A local call or `sapply()` callback can now read the old value of its
+  destination through a helper. For example, reversing `x` with
+  `x <- sapply(seq_along(x), function(i) backwards(i))` no longer overwrites
+  elements that `backwards()` still needs.
+
+- Assigning a local call or `sapply()` result to a closure formal now creates
+  a local binding. Previously, `v <- inc(v)` could try to overwrite the
+  read-only argument and fail to compile.
+
+- Parentheses now preserve logical values and direct matrix writes.
+  For example, `!(x)` compiles for a logical input, and `out <- (crossprod(x))`
+  avoids an extra assignment to `out`.
+
+- Passing a logical input to a local closure now works for both required
+  and optional arguments. Previously the generated call could pass a
+  Fortran logical value to a procedure expecting an integer.
+
+- The C wrapper now distinguishes R bindings such as `sample.len.` and
+  `result.dim.1.` from generated array sizes. These names could previously
+  cause native compilation to fail.
+
+- A local closure can now supply both a local logical value and a returned
+  logical value, including through `sapply()`. Previously one call could
+  change the Fortran argument type expected by another. Generated procedure
+  names also avoid user names such as `closure1.`.
+
+- Local closure arguments involving multi-argument `sum()` or `prod()` now
+  fail at compilation when an operand needs a runtime shape check. This
+  prevents the check from running when R would leave the argument unused.
+
 - `declare(parallel())` and `declare(omp())` reject recognizable updates to
   shared scalar accumulators, and local closure calls that write captured
   scalars. Use serial loops for these updates; explicit parallel reductions

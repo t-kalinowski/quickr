@@ -7,9 +7,7 @@ r2f_handlers[["if"]] <- function(args, scope, ..., hoist = NULL) {
   # cond uses the current hoist context.
   cond <- r2f(args[[1]], scope, ..., hoist = hoist)
 
-  # true and false branchs gets their own hoist target.
-  true <- r2f(args[[2]], scope, ..., hoist = NULL)
-  check_pending_parallel_consumed(scope)
+  true <- compile_statement(args[[2]], scope, ...)
 
   if (length(args) == 2) {
     Fortran(glue(
@@ -20,8 +18,7 @@ r2f_handlers[["if"]] <- function(args, scope, ..., hoist = NULL) {
       "
     ))
   } else {
-    false <- r2f(args[[3]], scope, ..., hoist = NULL)
-    check_pending_parallel_consumed(scope)
+    false <- compile_statement(args[[3]], scope, ...)
     Fortran(glue(
       "
       if ({cond}) then
@@ -40,12 +37,7 @@ r2f_handlers[["if"]] <- function(args, scope, ..., hoist = NULL) {
 # ---- repeat ----
 r2f_handlers[["repeat"]] <- function(args, scope, ..., hoist = NULL) {
   stopifnot(length(args) == 1L)
-  # The body gets its own hoist target: forwarding the enclosing
-  # statement's hoist would emit a single-statement body's hoisted code
-  # (BLAS calls, temporaries, guards) once, before the loop, instead of
-  # per iteration. (`{` bodies already isolate each statement.)
-  body <- r2f(args[[1]], scope, ..., hoist = NULL)
-  check_pending_parallel_consumed(scope)
+  body <- compile_statement(args[[1]], scope, ...)
   Fortran(glue(
     "do
     {indent(body)}
@@ -80,19 +72,11 @@ r2f_handlers[["while"]] <- function(args, scope, ..., hoist = NULL) {
     error = function(error) {
       # The failed initial condition cannot enter the loop, but its earlier
       # effects must precede the deferred diagnostic in the enclosing branch.
-      if (cond_hoist$contains_runtime_guard()) {
-        hoist$mark_runtime_guard()
-      }
-      hoist$emit(cond_hoist$render(""))
+      cond_hoist$replay_into(hoist, "")
       stop(error)
     }
   )
-  # The body gets its own hoist target for the same reason: forwarding the
-  # enclosing statement's hoist would emit a single-statement body's
-  # hoisted code (BLAS calls, temporaries, guards) once, before the loop.
-  # (`{` bodies already isolate each statement.)
-  body <- r2f(args[[2]], scope, ..., hoist = NULL)
-  check_pending_parallel_consumed(scope)
+  body <- compile_statement(args[[2]], scope, ...)
   if (cond_hoist$is_empty()) {
     # nothing hoisted: keep the plain do-while form
     return(Fortran(glue(
@@ -114,83 +98,65 @@ r2f_handlers[["while"]] <- function(args, scope, ..., hoist = NULL) {
 
 # ---- for ----
 
-# Compile a `for` body in its own per-statement hoist (see the `while`
-# handler: forwarding the enclosing statement's hoist would emit a
-# single-statement body's hoisted code once, before the loop), entering
-# an OpenMP scope around the compile when the loop is parallel. Returns
-# the compiled body together with the loop's OpenMP directives and
-# post-loop error check, which must be computed while the OpenMP scope is
-# still entered.
+# A nested serial loop shares the surrounding private names. A parallel
+# loop owns a new set until the body is complete, even if lowering fails.
+lower_loop_body <- function(body, scope, ..., parallel) {
+  state <- scope_state(scope)
+  if (!is.null(parallel)) {
+    parent <- state$openmp
+    state$openmp <- list(private = character())
+    on.exit(state$openmp <- parent)
+  }
+  result <- scope_capture_writes(scope, compile_statement(body, scope, ...))
+  list(
+    code = result$value,
+    private = state$openmp$private,
+    writes = result$writes
+  )
+}
+
 compile_for_body <- function(
   body,
   scope,
   ...,
   parallel,
   private = NULL,
+  private_binding = NULL,
   loop_var
 ) {
   if (!is.null(parallel)) {
-    # Keep the entry bindings: translation may add locals or overwrite a
-    # binding's metadata. Loop variables are private, including serial indices
-    # registered while translating the body.
-    names <- setdiff(all.vars(body), loop_var)
-    vars <- lapply(names, get0, envir = scope)
-    scalars <- vapply(
-      vars,
-      function(var) {
-        if (inherits(var, Variable) && passes_as_scalar(var)) var@name else ""
-      },
-      character(1L)
-    )
-    names(scalars) <- names
-    scalars <- scalars[nzchar(scalars)]
-
-    previous_openmp <- enter_openmp_scope(scope)
-    on.exit(exit_openmp_scope(scope, previous_openmp), add = TRUE)
-
-    # Earlier serial closure calls must neither trigger this check nor hide
-    # a repeated write when the same closure is called inside the region.
-    prior_writes <- scope_get(scope, "host_writes", list())
-    scope_set(scope, "host_writes", list())
-    on.exit(
-      {
-        for (binding in prior_writes) {
-          scope_mark_host_write(scope, binding)
-        }
-      },
-      add = TRUE
+    scalars <- openmp_entry_scalars(body, loop_var, scope)
+  }
+  lowered <- lower_loop_body(body, scope, ..., parallel = parallel)
+  if (
+    !is.null(private_binding) &&
+      any(vapply(
+        lowered$writes,
+        identical,
+        logical(1L),
+        private_binding
+      ))
+  ) {
+    # A generated closure accesses the host binding, outside the private copy.
+    stop(
+      "local closures cannot modify a private for-loop variable: ",
+      loop_var,
+      call. = FALSE
     )
   }
-  compiled_body <- r2f(body, scope, ..., hoist = NULL)
-  check_pending_parallel_consumed(scope)
 
+  error_check_after <- ""
   if (!is.null(parallel)) {
-    check_openmp_accumulators(
-      body,
-      scalars,
-      private = c(private, openmp_private_vars(scope))
-    )
-    check_openmp_captured_writes(scope_get(scope, "host_writes", list()))
-  }
-
-  directives <- openmp_directives(
-    parallel,
-    private = c(private, openmp_private_vars(scope))
-  )
-  if (!is.null(parallel)) {
-    mark_openmp_used(scope)
-  }
-  error_check_after <- if (!is.null(parallel)) {
-    quickr_error_return_if_set(
-      scope,
-      openmp_depth = scope_openmp_depth(scope) - 1L
-    )
-  } else {
-    ""
+    private <- c(private, lowered$private)
+    check_openmp_accumulators(body, scalars, private)
+    check_openmp_captured_writes(lowered$writes)
+    scope_mark_uses_openmp(scope)
+    # The check runs after the loop and belongs to the enclosing region.
+    error_check_after <- quickr_error_return_if_set(scope)
   }
   list(
-    body = compiled_body,
-    directives = directives,
+    body = lowered$code,
+    directives = openmp_directives(parallel, private),
     error_check_after = error_check_after
   )
 }
@@ -209,12 +175,12 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
   iterable_info <- r2f_unwrap_for_iterable(iterable)
   iterable_unwrapped <- iterable_info$iterable
   iterable_reversed <- isTRUE(iterable_info$reversed)
-  parallel <- take_pending_parallel(scope)
+  parallel <- take_parallel(hoist)
 
   # Value iteration: `for (x in foo) { ... }`
   if (is.symbol(iterable_unwrapped)) {
     iterable_name <- as.character(iterable_unwrapped)
-    iterable_var <- get0(iterable_name, scope)
+    iterable_var <- hoist$read_variable(iterable_name, scope)
     if (!inherits(iterable_var, Variable)) {
       stop(
         "could not resolve iterable in for(): ",
@@ -317,9 +283,6 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
 
   # Index iteration: `for (i in 1:n) { ... }`
   loop_var <- Variable(mode = "integer", name = var_name)
-  if (iterable_is_singleton_one(iterable_unwrapped, scope)) {
-    loop_var@loop_is_singleton <- TRUE
-  }
   scope[[var]] <- loop_var
 
   iterable <- r2f_for_iterable(iterable, scope, ..., hoist = hoist)
@@ -338,44 +301,14 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
   private_binding <- if (is.null(parallel) && scope_in_openmp(scope)) {
     scope_variable_binding(var, scope)
   }
-  if (!is.null(private_binding)) {
-    # Collect this body's effects separately: an earlier closure call that
-    # wrote the same binding does not make this loop unsafe.
-    prior_writes <- scope_get(scope, "host_writes", list())
-    scope_set(scope, "host_writes", list())
-    on.exit(
-      {
-        for (binding in prior_writes) {
-          scope_mark_host_write(scope, binding)
-        }
-      },
-      add = TRUE
-    )
-  }
   compiled <- compile_for_body(
     body,
     scope,
     ...,
     parallel = parallel,
+    private_binding = private_binding,
     loop_var = var
   )
-  if (
-    !is.null(private_binding) &&
-      any(vapply(
-        scope_get(scope, "host_writes", list()),
-        identical,
-        logical(1L),
-        private_binding
-      ))
-  ) {
-    # A generated closure accesses the host binding rather than OpenMP's
-    # private copy. The former DO-variable lowering rejected these writes.
-    stop(
-      "local closures cannot modify a private for-loop variable: ",
-      var,
-      call. = FALSE
-    )
-  }
   loop_body <- if (is.null(parallel)) {
     str_flatten_lines(glue("{var_name} = {index@name}"), compiled$body)
   } else {
