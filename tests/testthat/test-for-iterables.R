@@ -143,6 +143,33 @@ test_that("for() iterable errors are clear", {
   )
 })
 
+test_that("a named loop source needs a binding and an element type", {
+  unbound <- function() {
+    for (i in rev(items)) {}
+    0L
+  }
+  untyped <- function() {
+    f <- function(items = NULL) {
+      for (i in items) {}
+      if (is.null(items)) {
+        items <- 1L
+      }
+      items
+    }
+    f()
+  }
+  expect_error(
+    quick(unbound),
+    "could not resolve iterable in for(): items",
+    fixed = TRUE
+  )
+  expect_error(
+    quick(untyped),
+    "could not infer iterable type in for(): items",
+    fixed = TRUE
+  )
+})
+
 test_that("for() supports rev() on index iterables", {
   rev_colon <- function(n) {
     declare(type(n = integer(1)))
