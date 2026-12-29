@@ -663,6 +663,9 @@ Arithmetic, comparison, elementwise logical operators, `c()`, `cbind()`,
 can change its inputs. For example, if `x` starts at 2 and `change()` sets
 `x` to 5 and returns 1, `x + change()` is 3. A subsequent read of `x` sees 5.
 
+This includes fill lengths. In `c(numeric(n), change())`, the first
+argument contributes the number of zeros specified before `change()` runs.
+
 This also applies to arguments of `sum()`, `prod()`, `min()`, `max()`,
 `any()` and `all()`. For example, `sum(x, change())` uses the original `x`.
 In `min(x[mask], change())`, the first argument uses both `x` and `mask`

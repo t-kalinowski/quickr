@@ -1,5 +1,8 @@
 # quickr (development version)
 
+- `c(numeric(n), change())` now uses the original length when `change()`
+  modifies `n`.
+
 - `c((integer(n)), 1)` now contributes exactly `n` zeros. Parentheses
   around a fill also preserve its length in `array()` and `matrix()`.
 
