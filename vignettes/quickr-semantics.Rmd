@@ -644,6 +644,15 @@ Inside a closure, `x[i] <<- 9` followed by `y[i] <<- x[i]` in the same
 iteration stores 9 in `y[i]` when `x` refers to the enclosing array.
 If a prior local assignment created a copy, the read uses that copy.
 
+For a loop known to run once, `x[1L] <<- 9` followed by
+`x[1L] <- x[1L] + 1` makes the first local value 10 when `x` still
+refers to the enclosing array. The enclosing value stays at 9.
+If the loop may run more than once, quickr rejects writes to both
+the enclosing array and a local copy that the loop may create.
+The first local edit copies the whole array, so a write to a different
+element in another iteration can change the result. Use a serial loop
+or create the local copy before the parallel loop.
+
 An `sapply()` callback can also initialize and update its own local accumulator:
 
 ```{r}
@@ -705,6 +714,13 @@ local copy. If `x` starts with three elements, `x[1L] <- 1` followed by
 `x <<- c(10, 20)` leaves the local length at three. Both
 `length(double(length(x)))` and `saved <- double(length(x))` followed by
 `length(saved)` give three. Without the local edit both give two.
+
+An assignment to the whole local array can also change its length
+when the enclosing declaration has an `NA` axis. For example, if
+`x` starts as `c(1, 2, 3)`, then `if (flag) x <- c(10, 20)` followed
+by `x[1L] <<- 9` leaves `sum(x)` at 30 when the assignment runs and
+14 when it is skipped. A fill, local call or `sapply()` can supply
+the new extent. The rank must stay the same.
 
 The right side of an assignment runs before the local binding changes.
 For example, let `change <- function(value) { x <<- 5; value }`. If

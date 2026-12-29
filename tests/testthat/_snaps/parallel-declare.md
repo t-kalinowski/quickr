@@ -405,6 +405,122 @@
         return out_;
       }
 
+# a parallel local edit sees a preceding write to the same host
+
+    Code
+      fn
+    Output
+      function(x, flag) {
+          declare(type(x = double(3)), type(flag = logical(1)))
+          edit <- function() {
+            declare(parallel())
+            for (i in seq_len(1L)) {
+              x[1L] <<- 9
+              if (flag) x[1L] <- x[1L] + 1
+            }
+            x
+          }
+          edit()
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, flag, out_) bind(c)
+        use iso_c_binding, only: c_double, c_int
+        implicit none
+      
+        ! manifest start
+        ! args
+        real(c_double), intent(in out) :: x(3)
+        integer(c_int), intent(in) :: flag ! logical
+        real(c_double), intent(out) :: out_(3)
+      
+        ! targets
+        target :: x
+        ! manifest end
+      
+      
+      
+        call edit(out_)
+      
+        contains
+          subroutine edit(res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            real(c_double), intent(out) :: res(:)
+            real(c_double), pointer, contiguous :: x__local_(:)
+            real(c_double), target :: x__copy_(3)
+            integer(c_int) :: i
+      
+            x__local_ => x
+      
+            !$omp parallel do
+            do i = 1, 1_c_int
+              x(1_c_int) = 9.0_c_double
+              if ((flag/=0)) then
+                if (.not. associated(x__local_, x__copy_)) then
+                  x__copy_ = x__local_
+                  x__local_ => x__copy_
+                end if
+                x__local_(1_c_int) = (x__local_(1_c_int) + 1.0_c_double)
+              end if
+            end do
+            !$omp end parallel do
+            res = x__local_
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        double* const x__,
+        const int* const flag__,
+        double* const out___);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        x = Rf_duplicate(x);
+        SETCAR(_args, x);
+        double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        // flag
+        _args = CDR(_args);
+        SEXP flag = CAR(_args);
+        if (TYPEOF(flag) != LGLSXP) {
+          Rf_error("typeof(flag) must be 'logical', not '%s'", Rf_type2char(TYPEOF(flag)));
+        }
+        const int* const flag__ = LOGICAL(flag);
+        const R_xlen_t flag__len_ = Rf_xlength(flag);
+        
+        if (x__len_ != 3)
+          Rf_error("length(x) must be 3, not %0.f",
+                    (double)x__len_);
+        if (flag__len_ != 1)
+          Rf_error("length(flag) must be 1, not %0.f",
+                    (double)flag__len_);
+        const R_xlen_t out___len_ = 3;
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        fn(x__, flag__, out___);
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
 # parallel sapply needs no error handling for matching slices
 
     Code

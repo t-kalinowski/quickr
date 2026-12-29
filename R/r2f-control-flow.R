@@ -104,7 +104,10 @@ lower_loop_body <- function(body, scope, ..., parallel) {
   state <- scope_state(scope)
   if (!is.null(parallel)) {
     parent <- state$openmp
-    state$openmp <- list(private = character(), captures = list())
+    state$openmp <- list(
+      private = character(),
+      captures = if (!parallel$single_iteration) list()
+    )
     on.exit(state$openmp <- parent)
   }
   result <- scope_capture_writes(scope, compile_statement(body, scope, ...))
@@ -150,7 +153,7 @@ compile_for_body <- function(
   if (!is.null(parallel)) {
     private <- c(private, lowered$private)
     check_openmp_accumulators(body, scalars, private)
-    check_openmp_captured_writes(lowered$writes)
+    check_openmp_captured_writes(lowered$writes, lowered$captures)
     scope_mark_uses_openmp(scope)
     # The check runs after the loop and belongs to the enclosing region.
     error_check_after <- quickr_error_return_if_set(scope)
@@ -175,6 +178,10 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
 
   parallel <- take_parallel(hoist)
   source <- lower_for_source(iterable, scope, ..., hoist = hoist)
+  if (!is.null(parallel)) {
+    elements <- source$values %||% source$bounds@value
+    parallel$single_iteration <- isTRUE(known_dims_product(elements@dims) <= 1L)
+  }
 
   if (!is.null(source$values)) {
     values <- source$values

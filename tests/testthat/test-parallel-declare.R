@@ -68,6 +68,44 @@ test_that("parallel reads see same-iteration host writes until a local edit", {
   expect_quick_identical(fn, FALSE, TRUE)
 })
 
+test_that("a parallel local edit sees a preceding write to the same host", {
+  fn <- function(x, flag) {
+    declare(type(x = double(3)), type(flag = logical(1)))
+    edit <- function() {
+      declare(parallel())
+      for (i in seq_len(1L)) {
+        x[1L] <<- 9
+        if (flag) x[1L] <- x[1L] + 1
+      }
+      x
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  skip_if_no_openmp()
+  expect_quick_identical(fn, list(c(1, 2, 3), TRUE), list(c(1, 2, 3), FALSE))
+})
+
+test_that("parallel workers cannot race to copy a changing host", {
+  fn <- function(x) {
+    declare(type(x = double(n)))
+    change <- function(i) {
+      x[i] <<- 9
+      NULL
+    }
+    edit <- function() {
+      declare(parallel())
+      for (i in seq_along(x)) {
+        change(i)
+        x[i] <- x[i] + 1
+      }
+      x
+    }
+    edit()
+  }
+  expect_error(quick(fn), "both the local and enclosing `x`", fixed = TRUE)
+})
+
 test_that("declare(parallel()) and declare(omp()) parallelize loops", {
   skip_if_no_openmp()
 

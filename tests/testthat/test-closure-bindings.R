@@ -498,20 +498,58 @@ test_that("a callback edits the current length after a sibling resizes the host"
   expect_quick_identical(fn, TRUE, FALSE)
 })
 
-test_that("a whole-array write checks the current extent of a capture", {
+test_that("a private array can resize independently of its host", {
   fn <- function(flag) {
     declare(type(flag = logical(1)), type(x = double(NA)))
     x <- c(1, 2, 3)
     edit <- function() {
-      x <<- c(6, 7, 8, 9)
       if (flag) {
-        x <- c(1, 2, 3, 4)
+        x <- c(10, 20)
       }
-      x <<- c(10, 20)
+      x[1L] <<- 9
+      sum(x)
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, TRUE, FALSE)
+})
+
+test_that("fills and calls size a private array from the replacement", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)), type(x = double(NA)))
+    x <- c(1, 2, 3)
+    pair <- function() c(10, 20)
+    edit <- function() {
+      if (flag) {
+        x <- double(length(x) + 1L)
+      }
+      x[1L] <<- 9
+      first <- sum(x) + length(x)
+      x <- sapply(seq_len(3L), function(i) as.double(i))
+      second <- sum(x) + length(x)
+      x <- pair()
+      c(first, second, sum(x))
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, TRUE, FALSE)
+})
+
+test_that("a singleton callback can resize a local with a stable host", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)), type(x = double(NA)))
+    x <- c(1, 2, 3)
+    edit <- function() {
+      if (flag) {
+        x <- sapply(seq_len(1L), function(i) as.double(i))
+      }
       sum(x) + length(x)
     }
     edit()
   }
+  expect_translation_snapshots(fn)
   expect_quick_identical(fn, TRUE, FALSE)
 })
 

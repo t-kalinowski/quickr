@@ -6,9 +6,14 @@
   In `x <- change(x)`, the call finishes before `x` becomes local.
   Constructors such as `double(length(x))` use the length of that local
   even if the enclosing array later changes size.
+  For an enclosing array declared with an `NA` axis, a whole assignment
+  can resize the local copy independently.
   A first overwrite such as `for (i in seq_len(1L)) x <- 1` or
   `repeat { x <- 1; break }` can still create a scalar local when the
   enclosing `x` is an array.
+  A parallel loop with one known iteration sees host writes that precede
+  the first local edit. If the loop can repeat, quickr rejects writes to
+  both the enclosing array and its conditional local copy in the same loop.
 
 - After a change to `n`, `x <- (step())` and `sum(step())` now use the
   stored length of `x` when `step <- function() x + 1` and `x` was

@@ -200,11 +200,10 @@ bind_captures <- function(stmts, copies, scope) {
     # A nearer argument can hide root storage with the same R name.
     binding <- scope_variable_binding(name, scope)
     host <- binding$scope[[binding$name]]
-    # A resize before the first assignment also invalidates an automatic
-    # array whose extent was taken on procedure entry.
+    # Either side of a deferred capture can resize independently, even
+    # when no statement writes to the host.
     deferred <- is_deferred_local(host)
-    start <- if (deferred) 1L else copies[[name]]
-    if (capture_can_change(stmts, start, scope)) {
+    if (deferred || capture_can_change(stmts, copies[[name]], scope)) {
       local <- make_shadow_fortran_name(scope, host@name)
       storage <- make_shadow_fortran_name(scope, host@name, "__copy_")
       scope_reserve_fortran_name(scope, storage)
@@ -248,8 +247,8 @@ read_capture <- function(var, scope, hoist) {
   associate <- glue(
     "if (.not. allocated({storage@name})) {var@name} => {storage@host}"
   )
-  if (scope_in_openmp(scope)) {
-    register_openmp_capture_read(scope, var@name, associate)
+  if (openmp_shares_captures(scope)) {
+    register_openmp_capture_read(scope, var@r_name, associate)
   } else {
     hoist$emit(associate)
   }
@@ -283,7 +282,7 @@ local_write <- function(var, code, scope) {
   if (is.null(var@capture_storage)) {
     return(code)
   }
-  if (scope_in_openmp(scope)) {
+  if (openmp_shares_captures(scope)) {
     flag <- register_openmp_capture_write(scope, var)
     return(str_flatten_lines(glue("{flag} = .true."), code))
   }
