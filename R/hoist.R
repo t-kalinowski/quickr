@@ -30,14 +30,17 @@ new_hoist <- function(
     )
   }
 
-  allocation_guard_at_point <- function(var) {
+  allocation_guard_at_point <- function(var, like) {
     stopifnot(inherits(var, Variable))
     if (!block_tmp_allocatable(var, block_scope)) {
       return(character())
     }
     point_allocated <<- union(point_allocated, var@name)
+    # Storage is visible here even when it cannot appear in a caller's
+    # result declaration. Keep the declared dimensions on the result.
+    dims <- storage_dimension_view(like)@dims
     glue(
-      "if (.not. allocated({var@name})) allocate({var@name}({dims2f(var@dims, block_scope)}))"
+      "if (.not. allocated({var@name})) allocate({var@name}({dims2f(dims, block_scope)}))"
     )
   }
 

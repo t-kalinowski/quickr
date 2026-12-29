@@ -369,3 +369,42 @@ test_that("empty ifelse results have valid storage for enclosing reductions", {
     list(c(TRUE, FALSE, TRUE), c(1, 2, 3), c(4, 5, 6))
   )
 })
+
+test_that("ifelse keeps the selector when a branch changes it", {
+  fn <- function(x) {
+    declare(type(x = double(2)))
+    mask <- x > 0
+    change <- function() {
+      mask[1L] <<- FALSE
+      x + 4
+    }
+    ifelse(mask, change(), x)
+  }
+  expect_quick_identical(fn, c(1, -1), c(1, 2), c(-1, -2))
+  expect_translation_snapshots(fn)
+})
+
+test_that("ifelse uses the stored mask extent after a branch rebinds its size", {
+  fn <- function(n, x) {
+    declare(type(n = integer(1)), type(x = double(n)))
+    mask <- x > 0
+    change <- function() {
+      n <<- n - 1L
+      x + 4
+    }
+    ifelse(mask, change(), x)
+  }
+  expect_quick_identical(fn, list(3L, c(1, -2, 3)), list(2L, c(-1, -2)))
+  expect_translation_snapshots(fn)
+})
+
+test_that("ifelse keeps the selector length across an earlier reassignment", {
+  fn <- function(n, x) {
+    declare(type(n = integer(1)), type(x = double(n)))
+    mask <- x > 0
+    n <- n - 1L
+    yes <- function() 4
+    ifelse(mask, yes(), x)
+  }
+  expect_quick_identical(fn, list(3L, c(1, -2, 3)))
+})

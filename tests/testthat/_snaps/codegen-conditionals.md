@@ -804,15 +804,15 @@
       & supported")
                 return
               end if
-              if (.not. allocated(btmp5_)) allocate(btmp5_(test__dim_1_, test__dim_1_))
+              if (.not. allocated(btmp5_)) allocate(btmp5_(size(btmp4_, 1, kind=c_ptrdiff_t), size(btmp4_, 2, kind=c_ptrdiff_t)))
               where (btmp4_) btmp5_ = btmp1_
             end block
           end if
           if (any(.not. btmp4_)) then
-            if (.not. allocated(btmp5_)) allocate(btmp5_(test__dim_1_, test__dim_1_))
+            if (.not. allocated(btmp5_)) allocate(btmp5_(size(btmp4_, 1, kind=c_ptrdiff_t), size(btmp4_, 2, kind=c_ptrdiff_t)))
             where (.not. btmp4_) btmp5_ = 0.0_c_double
           end if
-          if (.not. allocated(btmp5_)) allocate(btmp5_(test__dim_1_, test__dim_1_))
+          if (.not. allocated(btmp5_)) allocate(btmp5_(size(btmp4_, 1, kind=c_ptrdiff_t), size(btmp4_, 2, kind=c_ptrdiff_t)))
           out_ = btmp5_
         end block
       

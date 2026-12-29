@@ -1,5 +1,8 @@
 # quickr (development version)
 
+- `ifelse()` now uses the original selector and its stored length even
+  when a branch changes the selector or reassigns a dimension variable.
+
 - Subscripts now read the array and each index in order. For example,
   `x[i, change()]` uses the previous row if `change()` reassigns `i`.
   Replacement preserves the original array across writes in the indices.
