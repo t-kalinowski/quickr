@@ -81,8 +81,6 @@ new_scope <- function(
   state$openmp <- NULL
   if (kind == "subroutine") {
     state$root <- scope
-    state$ordinary_writes <- character()
-    state$point_allocations <- character()
     state$internal_procs <- list()
     state$proc_index <- 0L
     state$source_names <- tolower(source_names)

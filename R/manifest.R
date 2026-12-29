@@ -162,7 +162,7 @@ subroutine_declaration <- function(var, scope, inputs, outputs) {
 
   list(
     code = emit_decl_line(var, scope, intent, shape),
-    allocation = if (heap && needs_prologue_allocation(var, scope)) {
+    allocation = if (heap && !var@allocate_at_write) {
       glue("allocate({var@name}({dims2f(var@dims, scope)}))")
     }
   )

@@ -145,8 +145,10 @@ assignment_output <- function(target, scope, hoist, proc, arguments = list()) {
 }
 
 finish_assignment <- function(target, code, scope) {
+  # An ordinary write (including a scalar fill) relies on the prologue,
+  # even when a conditional matrix write was translated first.
+  target@allocate_at_write <- FALSE
   scope[[target@r_name]] <- target
-  record_ordinary_assignment(target, scope)
   Fortran(code)
 }
 
@@ -273,7 +275,9 @@ register_r2f_handler(
     }
 
     if (value@writes_to_dest) {
-      # A direct matrix writer owns its allocation and shape checks.
+      # The direct writer owns allocation and shape checks. Keep the
+      # assignment's source expression and other binding metadata.
+      var@allocate_at_write <- value@value@allocate_at_write
       scope[[name]] <- var
       return(Fortran(""))
     }
