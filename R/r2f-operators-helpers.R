@@ -206,6 +206,33 @@ lower_elementwise_operands <- function(args, scope, ..., hoist) {
   lower_operands_in_order(args, scope, ..., hoist = hoist)
 }
 
+# These operators preserve the selection for scalar arithmetic and for
+# two operands selected by the same mask. With another array, pack once
+# for both the shape check and the elementwise operation.
+lower_selection_pair <- function(args, scope, ..., hoist, request) {
+  .[left, right] <- lower_elementwise_operands(
+    args,
+    scope,
+    ...,
+    hoist = hoist,
+    use = if (request$use == "reduction") "reduction" else "value"
+  )
+  if (!is.null(left@mask) && !is.null(right@mask)) {
+    if (!identical(left@mask, right@mask)) {
+      stop(
+        "reduction expressions only support a single logical mask",
+        call. = FALSE
+      )
+    }
+  } else if (!is.null(left@mask) && !passes_as_scalar(right@value)) {
+    left <- save_operand(left, hoist)
+  } else if (!is.null(right@mask) && !passes_as_scalar(left@value)) {
+    right <- save_operand(right, hoist)
+  }
+  mask <- left@mask %||% right@mask
+  list(left, right, mask)
+}
+
 # Check if a dimension expression equals 1.
 # Used by: r2f-matrix.R, is_one_by_one()
 dim_is_one <- function(x) {

@@ -205,6 +205,18 @@ Fortran := new_class(
     # A triplet in an array designator has scalar bounds. Its spelling
     # cannot be used as a standalone Fortran expression.
     section = new_property(NULL | class_list),
+    # Only an operand requested by a reduction can carry a selection.
+    mask = new_property(
+      NULL | class_character,
+      validator = function(value) {
+        if (
+          !is.null(value) &&
+            (!inherits(value, Fortran) || value@value@mode != "logical")
+        ) {
+          "must be a logical Fortran expression"
+        }
+      }
+    ),
 
     r = new_property(
       NULL | class_language | class_atomic | class_function,

@@ -202,6 +202,9 @@ hoist_domain_operand <- function(x, hoist) {
 
 # Unlike hoist_unless_name(), this must also copy a bare variable.
 save_operand <- function(value, hoist) {
+  if (!is.null(value@mask)) {
+    value <- pack_selection(value)
+  }
   if (!is.null(value@section)) {
     # Keep a section as a triplet, without creating an index vector.
     bounds <- lapply(value@section, function(bound) {
@@ -253,7 +256,10 @@ capture_operands <- function(args, scope, hoist, lower, guard_error = NULL) {
     operand$hoist <- h
     operand$writes <- result$writes
     value <- operand$value
-    if (!is.null(value@value) && !value@value@is_temporary) {
+    if (
+      !is.null(value@value) &&
+        (!value@value@is_temporary || !is.null(value@mask))
+    ) {
       if (h$pending_rng) {
         operand$value <- save_operand(value, h)
       } else {

@@ -51,11 +51,7 @@ test_that("hoist mask", {
   # bench::mark(qfn(x), fn(x), relative = T)
 })
 
-test_that("any()/all() drop an inherited hoist_mask from an enclosing reduction", {
-  # An enclosing numeric reduction threads its own hoist_mask through
-  # `...`; any()/all() must install a fresh mask hoister for their own
-  # argument instead of forwarding both (which handed the `[` handler
-  # two hoist_mask arguments).
+test_that("nested reductions each consume their own mask", {
   fn <- function(x, m) {
     declare(type(x = double(n)), type(m = logical(n)))
     out <- sum(x * as.double(any(x[m] > 1)))
@@ -72,4 +68,62 @@ test_that("any()/all() drop an inherited hoist_mask from an enclosing reduction"
   }
   expect_quick_identical(fn_all, list(x, c(FALSE, TRUE, TRUE)))
   expect_quick_identical(fn_all, list(x, c(TRUE, FALSE, TRUE)))
+})
+
+test_that("a reversal consumes a subset before changing the order", {
+  fn <- function(x, keep) {
+    declare(type(x = double(n)), type(keep = logical(n)))
+    sum(rev(x[keep]))
+  }
+  x <- c(10, 20, 40)
+  expect_translation_snapshots(fn)
+  expect_quick_identical(
+    fn,
+    list(x, c(TRUE, TRUE, FALSE)),
+    list(x, rep(FALSE, 3))
+  )
+})
+
+test_that("a later operand cannot change a selection already made", {
+  fn <- function(x, keep) {
+    declare(type(x = double(n)), type(keep = logical(n)))
+    change <- function() {
+      keep[1L] <<- FALSE
+      1
+    }
+    sum(x[keep] + change())
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, list(c(10, 20, 40), c(TRUE, TRUE, FALSE)))
+})
+
+test_that("equal selections can share a reduction mask", {
+  fn <- function(x, keep) {
+    declare(type(x = double(n)), type(keep = logical(n)))
+    sum((x[keep] + x[keep]) * 2)
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, list(c(10, 20, 40), c(TRUE, TRUE, FALSE)))
+})
+
+test_that("another vector must match the selected length", {
+  fn <- function(x, keep, y) {
+    declare(type(x = double(n)), type(keep = logical(n)), type(y = double(k)))
+    sum(x[keep] + y)
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, list(c(10, 20, 40), c(TRUE, TRUE, FALSE), c(1, 2)))
+})
+
+test_that("a temporary array can still have a pending mask read", {
+  fn <- function(x, keep) {
+    declare(type(x = double(n)), type(keep = logical(n)))
+    data <- function() x + 1
+    change <- function() {
+      keep[1L] <<- FALSE
+      1
+    }
+    sum(data()[keep] + change())
+  }
+  expect_quick_identical(fn, list(c(10, 20, 40), c(TRUE, TRUE, FALSE)))
 })
