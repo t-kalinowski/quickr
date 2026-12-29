@@ -58,6 +58,17 @@ test_that("block-scoped temps work for deferred-shape intermediates", {
   expect_quick_identical(fn, list(x))
 })
 
+test_that("a slice with an unknown row count can be indexed again", {
+  fn <- function(x, rows) {
+    declare(type(x = double(NA, NA)), type(rows = logical(NA)))
+    sum(x[rows, , drop = FALSE][, 1L])
+  }
+
+  x <- matrix(as.double(1:6), 3, 2)
+  expect_quick_identical(fn, list(x, c(FALSE, TRUE, TRUE)), list(x, logical(3)))
+  expect_translation_snapshots(fn)
+})
+
 test_that("generated temps do not shadow user variables", {
   block_fn <- function(Btmp1.) {
     declare(type(Btmp1. = double(1)))

@@ -9,8 +9,8 @@ r2f_handlers[["rev"]] <- function(args, scope, ..., hoist = NULL) {
     stop("rev() expects a typed value", call. = FALSE)
   }
 
-  # Scalars (incl. length-1 vectors that are lowered as scalars) reverse to self.
-  if (passes_as_scalar(x@value)) {
+  # Scalars and singleton index vectors reverse to themselves.
+  if (passes_as_scalar(x@value) || !is.null(x@scalar_index)) {
     # For bind(c) logical scalars, the default symbol lowering booleanizes the
     # argument as `(m/=0)`, which would both lose NA_LOGICAL and force a
     # nonstandard logical->integer assignment into the integer-backed return.

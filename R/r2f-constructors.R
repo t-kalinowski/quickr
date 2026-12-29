@@ -259,11 +259,17 @@ r2f_handlers[["rep.int"]] <- function(args, scope, ..., hoist, request) {
     stop("rep.int() expects an integer scalar `times`", call. = FALSE)
   }
 
-  len_expr <- r2size(times_arg, scope)
+  len_expr <- r2size(times_arg, scope, sequence = TRUE)
   if (is.null(len_expr) || is_scalar_na(len_expr)) {
     len_expr <- NA_integer_
   }
 
+  # One repetition is a singleton section. Keep the scalar bound
+  # available to a dropping read and to ordered subscript evaluation.
+  if (dim_is_one(len_expr)) {
+    index <- hoist_unless_name(x, hoist)
+    return(subscript_section(list(index, index), Variable("integer", 1L)))
+  }
   i <- scope_unique_var(scope, "integer")
   out_val <- Variable("integer", list(len_expr))
   Fortran(glue("[({x}, {i}=1, int({times}, kind=c_int))]"), out_val)

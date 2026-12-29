@@ -548,6 +548,25 @@ that behavior:
 
 Validate dynamic indices and mask shapes before entering compiled code.
 
+An omitted subscript selects the entire axis. For example,
+`x[lo:hi, , drop = FALSE]` returns a matrix with all columns of `x`,
+including when `lo == hi`. Use `x[i, , drop = FALSE]` to keep a single
+row as a matrix or `x[, i, drop = FALSE]` to keep a single column.
+If you reassign `lo` before taking the slice, you can still use the
+result locally, for example in `sum(x[lo:hi, , drop = FALSE])`. Returning
+that slice directly fails at compile time because the wrapper only knows
+the original value of `lo`.
+
+With the default `drop = TRUE`, quickr drops axes whose selected length
+is known to be one at compile time. For example, `x[rev(1:1), ]` selects
+one row. If `n` is reassigned, `seq_len(n)` and `rep.int(i, n)` use the
+current count even if `n` was initially one.
+
+In `x[f():f(), ]`, two calls to a local function can return different
+row indices. To select a single row, evaluate `i <- f()` once and use
+`x[i, ]`. If a `seq()` subscript supplies a `by` step and the endpoints
+can differ, use a nonzero literal step in the direction of the range.
+
 For a length-one value, a valid scalar integer index can only select
 the first element. Both `x[(1L)]` and `x[i] <- v` use the scalar storage
 directly. Calls in the index still run. When the extent is known, quickr

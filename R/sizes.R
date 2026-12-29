@@ -184,10 +184,45 @@ dimension_symbols <- function(dim, include_storage = FALSE) {
   }
 }
 
-r2size <- function(r, scope) {
+# A later write matters only if it can reach this use on a subsequent
+# iteration or call. Count nested writes conservatively, including <<-.
+sequence_count_is_stable <- function(name, var, scope) {
+  if (var@modified) {
+    return(FALSE)
+  }
+  if (var@is_arg) {
+    return(TRUE)
+  }
+
+  writes <- function(e, repeated) {
+    if (!is.call(e)) {
+      return(NULL)
+    }
+    op <- if (is.symbol(e[[1L]])) as.character(e[[1L]]) else ""
+    repeated <- repeated || op %in% c("for", "while", "repeat", "function")
+    here <- NULL
+    if (op %in% c("<-", "=", "<<-", "for")) {
+      target <- e[[2L]]
+      if (is_call(target, quote(`[`))) {
+        target <- target[[2L]]
+      }
+      if (identical(target, name)) here <- repeated
+    }
+    c(
+      here,
+      unlist(lapply(as.list(e)[-1L], writes, repeated), use.names = FALSE)
+    )
+  }
+  owner <- scope_variable_binding(as.character(name), scope)$scope
+  sites <- writes(body(scope_closure(owner)), scope_is_closure(scope))
+  length(sites) <= 1L || !any(sites)
+}
+
+r2size <- function(r, scope, sequence = FALSE) {
+  resolve <- function(x) r2size(x, scope, sequence)
   sanitize_dim <- function(dim) {
     if (is.symbol(dim) || is.call(dim)) {
-      return(r2size(dim, scope))
+      return(resolve(dim))
     }
     dim
   }
@@ -225,18 +260,15 @@ r2size <- function(r, scope) {
         if (!identical(var@mode, "integer") || !passes_as_scalar(var)) {
           warning("size is not an integer:", as.character(r))
         }
-        if (var@is_arg && !var@modified) {
+        # A sequence supplies its runtime length. Scalar fills still
+        # need a size to allocate.
+        if (sequence && !sequence_count_is_stable(r, var, scope)) {
+          return(NA_integer_)
+        }
+        if ((var@is_arg && !var@modified) || identical(var@r, r)) {
           return(scope_fortran_symbol(r, scope))
         }
-        # TODO: add specific unit tests here
-        if (identical(var@r, r)) {
-          return(scope_fortran_symbol(r, scope))
-        }
-        # make a best effort to use the r expression last assigned to the
-        # symbol, or fail gracefully and return NA.
-        # closure-locals with unspecified shape are declared allocatable
-        # input and/or output args with unspecified shape signal an error.
-        r2size(var@r, scope)
+        resolve(var@r)
       },
       language = {
         op <- as.character(r[[1]])
@@ -259,7 +291,7 @@ r2size <- function(r, scope) {
 
         if (op %in% c("+", "-", "/", "*", "^", "%/%", "%%")) {
           args <- as.list(r)[-1]
-          args <- lapply(args, r2size, scope)
+          args <- lapply(args, resolve)
           if (anyNA(rapply(args, as.list))) {
             return(NA_integer_)
           }
@@ -288,7 +320,7 @@ r2size <- function(r, scope) {
             # rules: e.g. as.integer(x + 0.5) rejects the fractional literal.
             # General real-valued size-expression parsing is deferred.
             inner <- withCallingHandlers(
-              r2size(r[[2L]], scope),
+              resolve(r[[2L]]),
               warning = function(w) {
                 if (
                   grepl(
@@ -319,7 +351,7 @@ r2size <- function(r, scope) {
               return(sanitize_dim(var@dims[[1L]]))
             }
             len <- reduce(var@dims, \(d1, d2) call("*", d1, d2))
-            r2size(len, scope)
+            resolve(len)
           },
           `[` = {
             # [ only works when paired with dim()

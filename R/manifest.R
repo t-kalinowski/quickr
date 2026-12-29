@@ -116,7 +116,13 @@ emit_decl_line <- function(var, scope, intent = NULL, shape = "explicit") {
 
 emit_local_decls <- function(vars, scope) {
   map_chr(vars, function(var) {
-    shape <- if (block_tmp_allocatable(var, scope)) "deferred" else "explicit"
+    # A deferred local needs a colon for every axis even if just one
+    # extent is unknown. Its assignment supplies the shape.
+    shape <- if (is_deferred_local(var) || block_tmp_allocatable(var, scope)) {
+      "deferred"
+    } else {
+      "explicit"
+    }
     emit_decl_line(var, scope, shape = shape)
   })
 }
@@ -148,7 +154,7 @@ subroutine_declaration <- function(var, scope, inputs, outputs) {
   # A local declared with NA axes has no size arguments supplying its
   # extents. Its assignment provides storage, even for a large array.
   heap <- is.null(intent) && subroutine_local_allocatable(var, scope)
-  shape <- if (heap || (is.null(intent) && has_self_size_dims(var))) {
+  shape <- if (heap || (is.null(intent) && is_deferred_local(var))) {
     "deferred"
   } else {
     "explicit"

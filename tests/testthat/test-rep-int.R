@@ -9,6 +9,27 @@ test_that("rep.int works in subset indexing", {
   expect_quick_identical(f, list(as.double(1:10)))
 })
 
+test_that("rep.int with one index preserves a matrix row", {
+  fn <- function(x, i) {
+    declare(type(x = double(NA, NA)), type(i = integer(1)))
+    x[rep.int(i, 1L), 1:2, drop = FALSE]
+  }
+
+  expect_quick_identical(fn, list(matrix(as.double(1:6), 3, 2), 2L))
+})
+
+test_that("a singleton section can replace a matrix element by linear index", {
+  fn <- function(x, i) {
+    declare(type(x = double(3, 2)), type(i = integer(1)))
+    x[rep.int(i, 1L)] <- 9
+    x[2L:2L] <- 8
+    x
+  }
+
+  expect_quick_identical(fn, list(matrix(as.double(1:6), 3), 5L))
+  expect_translation_snapshots(fn)
+})
+
 test_that("rep.int reads the index before evaluating the count", {
   fn <- function(x, i) {
     declare(type(x = double(n)), type(i = integer(1)))
@@ -19,6 +40,19 @@ test_that("rep.int reads the index before evaluating the count", {
     sum(x[rep.int(i, change())])
   }
   expect_quick_identical(fn, list(c(3, 4, 5), 1L))
+  expect_translation_snapshots(fn)
+})
+
+test_that("a singleton index keeps its row when a later index changes it", {
+  fn <- function(x, i) {
+    declare(type(x = double(3, 2)), type(i = integer(1)))
+    bump <- function() {
+      i <<- 2L
+      1L
+    }
+    sum(x[rep.int(i, 1L), bump(), drop = FALSE])
+  }
+  expect_quick_identical(fn, list(matrix(as.double(1:6), 3), 1L))
   expect_translation_snapshots(fn)
 })
 

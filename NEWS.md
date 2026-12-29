@@ -93,6 +93,15 @@
   array and other arguments that share it. Replacement also compiles when
   the modified array is not returned.
 
+- Matrix and array slices such as `x[lo:hi, , drop = FALSE]` and
+  `x[i, , drop = FALSE]` now compile and retain all dimensions. A returned
+  slice cannot depend on a range bound reassigned before the slice. With
+  `drop = TRUE`, quickr drops axes known to have length one, including
+  omitted axes and ranges wrapped in `rev()` or parentheses.
+  Separate calls in a range such as `x[f():f(), ]` no longer imply that
+  only one row is selected. This also preserves step validation for
+  `seq()` subscripts.
+
 - Elementwise operations now accept equally shaped empty arrays and scalar
   operations on empty arrays. Vector-matrix operations also accept empty rows
   or columns when the vector spans the matrix's rows. These cases preserve R's

@@ -757,7 +757,7 @@
         ! manifest end
       
       
-        out_ = minval(m(a, 1_c_int:1_c_int))
+        out_ = minval(m(a:a, 1_c_int:1_c_int))
       end subroutine
     Code
       cat(cwrapper)

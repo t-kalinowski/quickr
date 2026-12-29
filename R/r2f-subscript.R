@@ -66,7 +66,11 @@ lower_subscript_args <- function(
   array <- operands[[1L]]$value
   indices <- lapply(seq_along(idxs), function(i) {
     if (is_missing(idxs[[i]])) {
-      Fortran(":", Variable("integer", array@value@dims[[i]]))
+      Fortran(
+        ":",
+        Variable("integer", array@value@dims[[i]]),
+        scalar_index = "1_c_int"
+      )
     } else {
       # Save a pending double at its source precision. The designator
       # consumes a pointer-sized integer, wider than an R integer.
@@ -196,14 +200,41 @@ r2f_handlers[["["]] <- function(
       logical1 = {
         logical_subscript_positions(subscript, scope)
       },
-      integer0 = {
-        if (drop) {
-          subscript
-        } else {
-          Fortran(glue("{subscript}:{subscript}"), Variable("integer", 1))
+      integer0 = ,
+      integer1 = {
+        scalar <- drop || var@value@rank == 1L
+        idx <- subscript@scalar_index
+        if (!is.null(subscript@section) && passes_as_scalar(subscript@value)) {
+          idx <- as.character(cast_subscript_to_integer(subscript@section[[
+            1L
+          ]]))
         }
+        if (!passes_as_scalar(subscript@value)) {
+          # A stored or wrapped sequence can have vector storage even
+          # when its extent is a constant expression equal to one.
+          if (
+            !scalar ||
+              !dim_is_one(defuse_numeric_literals(subscript@value@dims[[1L]]))
+          ) {
+            return(subscript)
+          }
+          idx <- idx %||% glue("{hoist_unless_name(subscript, hoist)}(1_c_int)")
+        }
+        if (scalar) {
+          # A scalar index still selects a length-one vector when a
+          # deferred vector receives x[i, drop = FALSE].
+          return(Fortran(
+            idx %||% as.character(subscript),
+            Variable("integer", 1L)
+          ))
+        }
+        if (is.null(idx)) {
+          # Both integer literals and integer(1) arguments are Fortran scalars.
+          idx <- hoist_unless_name(subscript, hoist)
+          return(Fortran(glue("{idx}:{idx}"), Variable("integer", 1)))
+        }
+        subscript
       },
-      integer1 = subscript,
       # Doubles were already coerced to integer by lower_subscript_args().
       stop(
         "all args to x[...] must be logical or integer of rank 0 or 1",

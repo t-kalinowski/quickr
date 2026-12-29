@@ -64,14 +64,31 @@ value_length_expr <- function(value) {
   reduce(dims, \(d1, d2) call("*", d1, d2))
 }
 
+# Arithmetic can use different temporaries on each evaluation. Only RNG
+# and calls to local functions can produce different indices here.
+seq_bound_is_repeatable <- function(x, scope) {
+  if (!is.call(x)) {
+    return(TRUE)
+  }
+  op <- unwrap_parens(x[[1L]])
+  if (
+    !is.symbol(op) ||
+      identical(op, quote(runif)) ||
+      !is.null(resolve_local_closure(op, scope))
+  ) {
+    return(FALSE)
+  }
+  all(map_lgl(as.list(x)[-1L], seq_bound_is_repeatable, scope = scope))
+}
+
 # Compute the length expression for a seq-like construct.
 # Used by: r2f-sequences.R
-seq_like_length_expr <- function(from, to, by = NULL) {
+seq_like_length_expr <- function(from, to, by = NULL, scope) {
   if (is.null(from) || is.null(to) || is_missing(from) || is_missing(to)) {
     return(NA_integer_)
   }
-  if (identical(from, to)) {
-    return(1L)
+  if (identical(unwrap_parens(from), unwrap_parens(to))) {
+    return(if (seq_bound_is_repeatable(from, scope)) 1L else NA_integer_)
   }
 
   if (
@@ -101,10 +118,25 @@ seq_like_length_expr <- function(from, to, by = NULL) {
     return(abs(delta) + 1L)
   }
 
-  if (is.null(by)) {
-    return(call("+", call("abs", call("-", to, from)), 1L))
+  len <- if (is.null(by)) {
+    call("+", call("abs", call("-", to, from)), 1L)
+  } else {
+    call("quickr_seq_length", from, to, by)
   }
-  call("quickr_seq_length", from, to, by)
+  # The wrapper sees the original arguments. A reassigned bound can
+  # only size a local array, via Fortran assignment.
+  for (name in all.vars(len)) {
+    var <- get0(name, scope)
+    if (
+      inherits(var, Variable) &&
+        var@is_arg &&
+        var@modified &&
+        passes_as_scalar(var)
+    ) {
+      return(NA_integer_)
+    }
+  }
+  len
 }
 
 seq_like_step_needs_runtime_check <- function(info) {
@@ -149,7 +181,7 @@ seq_like_parse <- function(name, args, scope) {
       args <- whole_doubles_to_ints(args)
       from <- args[[1L]]
       to <- args[[2L]]
-      len_expr <- seq_like_length_expr(from, to)
+      len_expr <- seq_like_length_expr(from, to, scope = scope)
       list(
         kind = ":",
         from = from,
@@ -178,14 +210,14 @@ seq_like_parse <- function(name, args, scope) {
         stop("seq() requires both `from` and `to`", call. = FALSE)
       }
 
-      if (is_scalar_integer(by) && identical(by, 0L)) {
-        if (is.null(from) || is.null(to) || !identical(from, to)) {
+      len_expr <- seq_like_length_expr(from, to, by, scope)
+      if (identical(unwrap_parens(by), 0L)) {
+        if (!identical(len_expr, 1L)) {
           stop("invalid '(to - from)/by'", call. = FALSE)
         }
         by <- NULL
       }
 
-      len_expr <- seq_like_length_expr(from, to, by)
       list(
         kind = "seq",
         from = from,
@@ -270,7 +302,7 @@ seq_like_r2f <- function(
       if (n@value@mode != "integer" || !passes_as_scalar(n@value)) {
         stop("seq_len() expects an integer scalar")
       }
-      len_expr <- r2size(info$n, scope)
+      len_expr <- r2size(info$n, scope, sequence = TRUE)
       if (is_scalar_na(len_expr)) {
         len_expr <- NA_integer_
       }
@@ -287,7 +319,7 @@ seq_like_r2f <- function(
       if (is.null(x@value)) {
         stop("seq_along() argument must have a value")
       }
-      len_expr <- value_length_expr(x@value)
+      len_expr <- defuse_numeric_literals(value_length_expr(x@value))
       end <- if (passes_as_scalar(x@value)) {
         "1"
       } else {
@@ -330,12 +362,12 @@ seq_like_r2f <- function(
   if (is.null(len_expr) || is_scalar_na(len_expr)) {
     len_expr <- NA_integer_
   }
-  if (
-    !use %in% c("loop", "index") &&
-      is_wholenumber(len_expr) &&
-      identical(as.integer(len_expr), 1L)
-  ) {
-    len_expr <- call("+", 0L, 1L)
+  if (!use %in% c("loop", "index") && dim_is_one(len_expr)) {
+    # Keep a vector for assignment and a scalar for reads that drop
+    # the axis. A literal 1 in a declaration denotes scalar storage.
+    idx <- as.character(cast_subscript_to_integer(from))
+    val <- Variable("integer", list(call("+", 0L, 1L)))
+    return(Fortran(glue("[{idx}]"), val, scalar_index = idx))
   }
   val <- Variable("integer", list(len_expr))
 
@@ -401,10 +433,6 @@ check_subscript_range_bounds <- function(info, from, to, by_f, hoist, scope) {
   from_lit <- lit(info$from)
   to_lit <- lit(info$to)
   by_lit <- if (is.null(info$by)) 1L else lit(info$by)
-  same_endpoint <- identical(
-    unwrap_parens(info$from),
-    unwrap_parens(info$to)
-  )
 
   bounds_msg <- "index ranges in x[a:b] must have bounds >= 1"
   if (isTRUE(from_lit < 1L) || isTRUE(to_lit < 1L)) {
@@ -437,7 +465,7 @@ check_subscript_range_bounds <- function(info, from, to, by_f, hoist, scope) {
   # the direction -- the emitted section would be zero-length while the
   # claimed length is not; that case is checkable at runtime. All-literal
   # ranges were already validated by seq_like_length_expr() at compile time.
-  if (!is.null(info$by) && !same_endpoint) {
+  if (!is.null(info$by) && !identical(info$len_expr, 1L)) {
     if (is.na(by_lit)) {
       stop(
         "seq() in x[...] requires a literal `by` step ",

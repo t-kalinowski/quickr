@@ -200,6 +200,8 @@ Fortran := new_class(
     writes_to_dest = prop_bool,
     # A scalar expression broadcast to the dimensions in @value.
     scalar_fill = prop_bool,
+    # Scalar form of a singleton section or vector subscript.
+    scalar_index = prop_optional_string,
     # A triplet in an array designator has scalar bounds. Its spelling
     # cannot be used as a standalone Fortran expression.
     section = new_property(NULL | class_list),
