@@ -25,3 +25,15 @@ test_that("logical-only closures work in selected and skipped lazy branches", {
   expect_quick_identical(fn, FALSE, TRUE)
   expect_translation_snapshots(fn)
 })
+
+test_that("inferring a logical callback emits each nested procedure once", {
+  fn <- function(x) {
+    declare(type(x = double(NA)))
+    positive <- function(z) (function(value) value > 0)(z)
+    out <- sapply(x, positive)
+    out
+  }
+
+  expect_quick_identical(fn, c(-1, 0, 1))
+  expect_translation_snapshots(fn)
+})

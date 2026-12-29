@@ -13,8 +13,10 @@ r2f <- function(
   ...,
   calls = character(),
   hoist,
-  needs_value = TRUE
+  position = "value"
 ) {
+  # A statement discards a closure result. An operand needs a value, while
+  # a tail call passes on the callee's result, including a void return.
   # Only the statement driver renders a hoist. Recursive calls lower
   # operands into the supplied context and return their typed expressions.
   fortran <- switch(
@@ -40,7 +42,7 @@ r2f <- function(
           scope,
           ...,
           hoist = hoist,
-          needs_value = needs_value
+          position = position
         )
       } else {
         handler <- get_r2f_handler(callable)

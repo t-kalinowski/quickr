@@ -20,7 +20,7 @@ compile_statements <- function(stmts, scope, ..., require_void = TRUE) {
         ) {
           stop_parallel_target()
         }
-        out <- r2f(stmt, scope, ..., hoist = h, needs_value = FALSE)
+        out <- r2f(stmt, scope, ..., hoist = h, position = "statement")
         if (require_void && !is.null(out@value)) {
           stop(
             "all expressions except the final return must compile to a statement (no value); found: ",

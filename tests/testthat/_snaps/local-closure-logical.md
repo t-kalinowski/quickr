@@ -212,3 +212,102 @@
         return out_;
       }
 
+# inferring a logical callback emits each nested procedure once
+
+    Code
+      fn
+    Output
+      function(x) {
+          declare(type(x = double(NA)))
+          positive <- function(z) (function(value) value > 0)(z)
+          out <- sapply(x, positive)
+          out
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, out, x__len_) bind(c)
+        use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! sizes
+        integer(c_ptrdiff_t), intent(in), value :: x__len_
+      
+        ! args
+        real(c_double), intent(in) :: x(x__len_)
+        integer(c_int), intent(out) :: out(x__len_) ! logical
+      
+        ! locals
+        integer(c_int) :: tmp1_
+        ! manifest end
+      
+      
+      
+        do tmp1_ = 1_c_int, size(x)
+          call positive(x(tmp1_), out(tmp1_))
+      
+        end do
+      
+      
+        contains
+          subroutine closure1_(value, res)
+            use iso_c_binding, only: c_double
+            implicit none
+      
+            real(c_double), intent(in) :: value
+            logical, intent(out) :: res ! logical
+      
+      
+            res = (value > 0.0_c_double)
+          end subroutine
+          subroutine positive(z, res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            real(c_double), intent(in) :: z
+            integer(c_int), intent(out) :: res ! logical
+      
+      
+            block
+              logical :: btmp1_ ! logical
+      
+              call closure1_(z, btmp1_)
+              res = btmp1_
+            end block
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const double* const x__,
+        int* const out__,
+        const R_xlen_t x__len_);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        const R_xlen_t out__len_ = x__len_;
+        SEXP out = PROTECT(Rf_allocVector(LGLSXP, out__len_));
+        int* out__ = LOGICAL(out);
+        
+        fn(x__, out__, x__len_);
+        
+        UNPROTECT(1);
+        return out;
+      }
+
