@@ -337,14 +337,14 @@
       
       
         block
-          real(c_double), allocatable :: btmp1_(:)
-          real(c_double) :: btmp2_
+          real(c_double) :: btmp1_
+          real(c_double), allocatable :: btmp2_(:)
       
-          allocate(btmp1_(test__len_))
-          btmp1_ = merge(x, (-x), (test/=0))
-          call change(btmp2_)
+          allocate(btmp2_(test__len_))
+          btmp2_ = merge(x, (-x), (test/=0))
+          call change(btmp1_)
           if (quickr_err_msg(1) /= c_null_char) return
-          out_ = (btmp1_ + btmp2_)
+          out_ = (btmp2_ + btmp1_)
         end block
       
         contains

@@ -688,8 +688,8 @@ sizes its result using the mask from before the call.
 Selected values are captured before later operands can change the selector or
 branch inputs. For example, `ifelse(TRUE, x, 0) + change_x()` uses the value of
 `x` before `change_x()` runs. Pure selections with proven matching shapes avoid
-temporary masks and extra scans; a selection used directly as an assignment or
-return value also avoids a result temporary.
+temporary masks and extra scans. They can stay inline in larger expressions
+such as `ifelse(x > 0, x, -x) + 1` when no later operand changes an input.
 
 Differences include:
 
