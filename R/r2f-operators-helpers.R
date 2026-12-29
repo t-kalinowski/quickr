@@ -8,15 +8,7 @@
 booleanize_logical_as_int <- function(x) {
   stopifnot(inherits(x, Fortran))
 
-  if (
-    is.null(x@value) ||
-      !identical(x@value@mode, "logical") ||
-      !logical_as_int(x@value)
-  ) {
-    return(x)
-  }
-
-  if (isTRUE(x@logical_booleanized)) {
+  if (!x@logical_as_int) {
     return(x)
   }
 
@@ -50,7 +42,7 @@ cast_to_mode <- function(x, mode, context = "operand") {
     ))
   }
   if (identical(from, "logical") && mode %in% c("integer", "double")) {
-    if (logical_as_int(x@value) && !isTRUE(x@logical_booleanized)) {
+    if (x@logical_as_int) {
       # bind(c) logicals are already 0/1 integer storage; relabel, or cast
       # the integer text directly for a double target.
       relabeled <- Fortran(

@@ -182,6 +182,16 @@ Fortran := new_class(
     # properties rather than ad-hoc attributes so they are discoverable and
     # consistently propagated with the Fortran object.
     logical_booleanized = prop_bool,
+    # The variable describes storage. The expression may already have
+    # converted that storage to a Fortran logical, as in (x /= 0).
+    logical_as_int = new_property(
+      class_logical,
+      getter = function(self) {
+        !is.null(self@value) &&
+          logical_as_int(self@value) &&
+          !self@logical_booleanized
+      }
+    ),
     writes_to_dest = prop_bool,
     # A scalar expression broadcast to the dimensions in @value.
     scalar_fill = prop_bool,
