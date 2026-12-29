@@ -5,6 +5,7 @@ test_that("selected lazy branches retain side effects before nested errors", {
     t(runif(1) + abs()) %*% 1,
     sum(runif(1) + abs()),
     prod(runif(1) + abs()),
+    min(runif(1), abs()),
     min(runif(1) + abs()),
     max(runif(1) + abs())
   )

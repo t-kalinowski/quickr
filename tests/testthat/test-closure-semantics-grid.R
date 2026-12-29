@@ -350,6 +350,7 @@ test_that("<<- supports the same subset targets as [<- (e.g. x[1:2] <<- ...)", {
   }
 
   expect_quick_identical(fn, list(as.double(1:5)))
+  expect_translation_snapshots(fn)
 })
 
 test_that("<<- errors on drop = FALSE", {

@@ -5,13 +5,11 @@
 # --- Local Helpers ---
 
 # Keep the handler in a namespace binding so coverage can instrument it.
-lower_unary_intrinsic <- function(args, scope, ..., hoist = NULL) {
+lower_unary_intrinsic <- function(args, scope, ..., hoist, request) {
   stopifnot(length(args) == 1L)
   arg <- r2f(args[[1L]], scope, ..., hoist = hoist)
-  intrinsic <- last(list(...)$calls)
-  if (intrinsic %in% c("asin", "acos", "sqrt", "exp", "log")) {
-    # Derived constants can fold to domain errors or overflow. Evaluate
-    # at runtime both here and inside a branch that may not run.
+  intrinsic <- request$op
+  if (builtin_facts[[intrinsic]]$kind == "domain") {
     arg <- hoist_domain_operand(arg, hoist)
   }
   mode <- switch(
@@ -32,6 +30,11 @@ lower_unary_intrinsic <- function(args, scope, ..., hoist = NULL) {
     Mod = glue("abs({arg})"),
     Arg = glue("atan2(aimag({arg}), real({arg}))"),
     Conj = glue("conjg({arg})"),
+    log10 = if (arg@value@mode == "complex") {
+      glue("(log({arg}) / log(10.0_c_double))")
+    } else {
+      glue("log10({arg})")
+    },
     glue("{intrinsic}({arg})")
   )
   Fortran(expr, Variable(mode = mode, dims = arg@value@dims))
@@ -53,6 +56,7 @@ register_r2f_handler(
     "sqrt",
     "exp",
     "log",
+    "log10",
     "Re",
     "Im",
     "Mod",
@@ -68,9 +72,9 @@ r2f_handlers[["floor"]] <- function(args, scope, ..., hoist = NULL) {
 
   arg <- maybe_cast_double(arg)
   if (!identical(arg@value@mode, "double")) {
-    stop_static_mode_error(
+    stop(
       "floor() only implemented for logical, integer, and double",
-      hoist
+      call. = FALSE
     )
   }
   # `arg` is spliced into the emitted expression three times below; hoist
@@ -89,9 +93,9 @@ r2f_handlers[["ceiling"]] <- function(args, scope, ..., hoist = NULL) {
 
   arg <- maybe_cast_double(arg)
   if (!identical(arg@value@mode, "double")) {
-    stop_static_mode_error(
+    stop(
       "ceiling() only implemented for logical, integer, and double",
-      hoist
+      call. = FALSE
     )
   }
   # `arg` is spliced into the emitted expression three times below; hoist
@@ -120,24 +124,9 @@ r2f_handlers[["trunc"]] <- function(args, scope, ..., hoist = NULL) {
   if (arg@value@mode %in% c("integer", "logical")) {
     return(maybe_cast_double(arg))
   }
-  stop_static_mode_error(
+  stop(
     "trunc() only implemented for logical, integer, and double",
-    hoist
-  )
-}
-
-r2f_handlers[["log10"]] <- function(args, scope, ..., hoist = NULL) {
-  stopifnot(length(args) == 1L)
-  arg <- r2f(args[[1]], scope, ..., hoist = hoist)
-  arg <- hoist_domain_operand(arg, hoist)
-  f <- if (arg@value@mode == "complex") {
-    glue("(log({arg}) / log(10.0_c_double))")
-  } else {
-    glue("log10({arg})")
-  }
-  Fortran(
-    f,
-    Variable(mode = arg@value@mode, dims = arg@value@dims)
+    call. = FALSE
   )
 }
 

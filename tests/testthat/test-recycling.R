@@ -651,6 +651,7 @@ test_that("array() recognizes parenthesized fill expressions", {
   }
 
   expect_quick_identical(fn, list())
+  expect_translation_snapshots(fn)
 })
 
 test_that("matrix() rejects empty fills when the result would contain NA", {

@@ -167,11 +167,16 @@ declared_dim <- function(dim) {
   dim
 }
 
-dimension_symbols <- function(dim) {
+# Storage inquiries use a native name. It matters for evaluation order,
+# but is independent of the lexical symbols in the declaration.
+dimension_symbols <- function(dim, include_storage = FALSE) {
   if (is_call(dim, "quickr_storage_dim")) {
-    character()
+    if (include_storage) dim[[2L]] else character()
   } else if (is.call(dim)) {
-    unlist(lapply(as.list(dim)[-1L], dimension_symbols), use.names = FALSE)
+    unlist(
+      lapply(as.list(dim)[-1L], dimension_symbols, include_storage),
+      use.names = FALSE
+    )
   } else if (is.symbol(dim)) {
     as.character(dim)
   } else {

@@ -2,9 +2,8 @@
 # Handlers for subscripting operations: [
 
 # --- Shared subscript lowering ---
-# The read side (the `[` handler below) and the write side
-# (compile_subset_designator() in r2f-closures.R) lower subscripts with
-# the same helpers so the two paths cannot drift.
+# Both the `[` handler and compile_subset_designator() in
+# r2f-subscript-assign.R lower subscripts with these helpers.
 
 # Fortran subscripts must be integers; coerce a double subscript
 # expression with a c_ptrdiff_t cast. (Not cast_to_mode(), which refuses
@@ -20,23 +19,61 @@ cast_subscript_to_integer <- function(sub) {
   }
 }
 
-# Lower raw subscript args: a missing arg becomes a full-axis `:`
-# section, everything else compiles through r2f(). Passing the
-# per-statement hoist along matters: subscript expressions that need
-# temporaries (e.g. rev(seq_len(n))) would otherwise self-render as an
-# inline `block ... end block` *expression*, which is invalid Fortran
-# inside an array designator.
-lower_subscript_args <- function(idx_args, base_dims, scope, ..., hoist) {
+subscript_section <- function(bounds, value) {
+  Fortran(str_flatten(bounds, ":"), value, section = bounds)
+}
+
+# The array is evaluated before the indices. Replacement reads the same
+# array in storage form, since a saved copy may itself become the target.
+lower_subscript_args <- function(
+  base,
+  idx_args,
+  scope,
+  ...,
+  hoist,
+  drop = FALSE,
+  target_scope = NULL
+) {
   idxs <- whole_doubles_to_ints(idx_args)
-  imap(idxs, function(idx, i) {
-    if (is_missing(idx)) {
-      Fortran(":", Variable("integer", base_dims[[i]]))
+  lower <- function(i, h) {
+    if (i == 0L) {
+      value <- if (is.null(target_scope)) {
+        r2f(base, scope, ..., hoist = h)
+      } else {
+        var <- h$read_variable(as.character(base), target_scope)
+        Fortran(var@name, var)
+      }
+      check_subscript_exprs(value@value, idx_args, scope)
+    } else if (is_missing(idxs[[i]])) {
+      value <- Fortran(":")
     } else {
-      cast_subscript_to_integer(
-        lower_r2f_operand_in_order(idx, scope, ..., hoist = hoist)
-      )
+      value <- r2f(idxs[[i]], scope, ..., hoist = h, use = "index")
+      # A singleton section drops to its first index on reads. Use the
+      # translated bound here, before a later index can change it.
+      if (drop && !is.null(value@section) && passes_as_scalar(value@value)) {
+        value <- value@section[[1L]]
+      }
+    }
+    list(value = value)
+  }
+
+  positions <- 0L:length(idxs)
+  operands <- if (is.call(base) || any(map_lgl(idxs, is.call))) {
+    lower_ordered(positions, scope, hoist, lower)
+  } else {
+    lapply(positions, lower, h = hoist)
+  }
+  array <- operands[[1L]]$value
+  indices <- lapply(seq_along(idxs), function(i) {
+    if (is_missing(idxs[[i]])) {
+      Fortran(":", Variable("integer", array@value@dims[[i]]))
+    } else {
+      # Save a pending double at its source precision. The designator
+      # consumes a pointer-sized integer, wider than an R integer.
+      cast_subscript_to_integer(operands[[i + 1L]]$value)
     }
   })
+  list(array, indices)
 }
 
 # Convert a per-axis logical mask to integer positions for reads and writes.
@@ -52,25 +89,14 @@ logical_subscript_positions <- function(mask, scope) {
   Fortran(glue("pack({indices}, {mask})"), Variable("integer", NA))
 }
 
-# Indexing a scalar (rank-1 length-1) with `[1]` (or the singleton loop
-# index) is valid in R, but Fortran scalars cannot be subscripted;
-# callers treat it as a no-op.
+# A valid scalar integer index into a length-one value can only select
+# its one element. Index effects and static checks have already run.
+# Dynamic indices have the same in-bounds precondition as for arrays.
 subscript_is_scalar_noop <- function(base_value, idxs) {
-  if (
-    passes_as_scalar(base_value) &&
-      length(idxs) == 1 &&
-      idxs[[1]]@value@mode == "integer" &&
-      passes_as_scalar(idxs[[1]]@value)
-  ) {
-    idx_r <- attr(idxs[[1]], "r", exact = TRUE)
-    if (identical(idx_r, 1L) || identical(idx_r, 1)) {
-      return(TRUE)
-    }
-    if (isTRUE(idxs[[1]]@value@loop_is_singleton)) {
-      return(TRUE)
-    }
-  }
-  FALSE
+  passes_as_scalar(base_value) &&
+    length(idxs) == 1L &&
+    idxs[[1L]]@value@mode == "integer" &&
+    passes_as_scalar(idxs[[1L]]@value)
 }
 
 # --- Handlers ---
@@ -92,21 +118,17 @@ r2f_handlers[["["]] <- function(
   #   or 1 (a logical vector becomes integer positions, as R's which();
   #   double subscripts coerce to integer).
 
-  var <- args[[1]]
-  var <- lower_r2f_operand_in_order(var, scope, ..., hoist = hoist)
-
   idx_args <- args[-1]
   drop <- idx_args$drop %||% TRUE
   idx_args$drop <- NULL
 
-  check_subscript_exprs(var@value, idx_args)
-
-  idxs <- lower_subscript_args(
+  .[var, idxs] <- lower_subscript_args(
+    args[[1L]],
     idx_args,
-    var@value@dims,
     scope,
     ...,
-    hoist = hoist
+    hoist = hoist,
+    drop = drop
   )
 
   if (
@@ -181,48 +203,7 @@ r2f_handlers[["["]] <- function(
           Fortran(glue("{subscript}:{subscript}"), Variable("integer", 1))
         }
       },
-      integer1 = {
-        if (drop && passes_as_scalar(subscript@value)) {
-          # R drop=TRUE drops any dimensions of length 1 in the result, even when
-          # the index is a length-1 range like 1:1. Fortran, however, treats a
-          # triplet subscript (1:1) as an array section, so the rank would not
-          # be reduced. Scalarize the index so the generated Fortran rank
-          # matches the dropped R result.
-          r <- attr(subscript, "r", exact = TRUE)
-          while (is_call(r, quote(`(`)) && length(r) == 2L) {
-            r <- r[[2L]]
-          }
-          while (is_call(r, quote(rev)) && length(r) == 2L) {
-            r <- r[[2L]]
-          }
-
-          if (is_call(r, quote(`:`)) && length(r) == 3L) {
-            return(cast_subscript_to_integer(
-              r2f(r[[2L]], scope, ..., hoist = hoist)
-            ))
-          }
-
-          if (is_call(r, quote(seq_len)) && length(r) == 2L) {
-            n <- r[[2L]]
-            if (is_wholenumber(n) && identical(as.integer(n), 1L)) {
-              return(Fortran("1_c_int", Variable("integer")))
-            }
-          }
-
-          if (is_call(r, quote(seq_along)) && length(r) == 2L) {
-            return(Fortran("1_c_int", Variable("integer")))
-          }
-
-          if (is_call(r, quote(seq))) {
-            info <- seq_like_parse("seq", as.list(r)[-1L], scope)
-            return(cast_subscript_to_integer(
-              r2f(info$from, scope, ..., hoist = hoist)
-            ))
-          }
-        }
-
-        subscript
-      },
+      integer1 = subscript,
       # Doubles were already coerced to integer by lower_subscript_args().
       stop(
         "all args to x[...] must be logical or integer of rank 0 or 1",
@@ -238,7 +219,11 @@ r2f_handlers[["["]] <- function(
   dims <- lapply(kept, function(idx) idx@value@dims[[1L]])
   outval <- Variable(var@value@mode, dims)
   if (length(kept)) {
-    outval@sections <- lapply(kept, function(idx) idx@value@sections[[1L]])
+    # The translated section includes the stride and distinguishes
+    # separate calls in the bounds by their result temporaries.
+    outval@sections <- lapply(kept, function(idx) {
+      if (!is.null(idx@section)) as.character(idx)
+    })
   }
   if (!is.null(var@value@input_shape)) {
     outval@input_shape <- lapply(kept_axes, function(axis) {
@@ -368,15 +353,35 @@ check_subscript_expr <- function(e, extent = NULL) {
 }
 
 # Validate every non-missing subscript in `idx_args` against `base_var`'s
-# statically known extents. The single entry point for both the read side
-# (the `[` handler) and the write side (compile_subset_designator() in
-# r2f-closures.R), so read and write subscripts validate identically.
-check_subscript_exprs <- function(base_var, idx_args) {
+# statically known extents. Both reads and writes use this check.
+check_subscript_exprs <- function(base_var, idx_args, scope) {
   extents <- subscript_axis_extents(base_var, length(idx_args))
   for (i in seq_along(idx_args)) {
-    if (!is_missing(idx_args[[i]])) {
-      check_subscript_expr(idx_args[[i]], extent = extents[[i]])
+    if (is_missing(idx_args[[i]])) {
+      next
     }
+    index <- unwrap_parens(idx_args[[i]])
+    # A sequence includes its start even when the step skips the end.
+    # A repeated index occurs only when the count is positive.
+    if (is_call(index, "seq") || is_call(index, "rep.int")) {
+      if (!is.null(resolve_local_closure(index[[1L]], scope))) {
+        next
+      }
+      if (is_call(index, "seq")) {
+        index <- unwrap_parens(match.call(seq.default, index)$from)
+      } else {
+        args <- match.call(rep.int, index)
+        times <- unwrap_parens(args$times)
+        if (!is_scalar_integerish(times) || times <= 0L) {
+          next
+        }
+        index <- unwrap_parens(args$x)
+      }
+      if (!is.numeric(index)) {
+        next
+      }
+    }
+    check_subscript_expr(index, extent = extents[[i]])
   }
   invisible(NULL)
 }
@@ -386,6 +391,9 @@ check_subscript_exprs <- function(base_var, idx_args) {
 # is the product of the dims when all of them are known.
 # Used by: check_subscript_exprs()
 subscript_axis_extents <- function(var, n_idx) {
+  if (n_idx == 1L && var@rank == 0L) {
+    return(list(1L))
+  }
   dims <- var@dims
   if (n_idx == length(dims)) {
     return(lapply(dims, function(d) {

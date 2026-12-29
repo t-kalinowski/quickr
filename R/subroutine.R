@@ -4,42 +4,25 @@ new_fortran_subroutine <- function(
   parent = environment(closure)
 ) {
   check_fortran_subroutine_name_valid(name)
-  check_all_var_names_valid(closure)
+  source_names <- check_all_var_names_valid(closure)
 
-  # translate body, and populate scope with variables
-  body <- body(closure)
-
-  # defuse calls like `-1` and `1+1i`. Not really necessary, but simplifies downstream a little.
-  body <- defuse_numeric_literals(body)
-
-  # TODO: try harder here to use one of the input vars as the output var
-  body <- ensure_last_expr_sym(body)
-
-  # update closure with sym return value
+  # Normalize the source before collecting return bindings. The stored
+  # closure keeps the original declaration syntax for the R interface.
+  body <- defuse_numeric_literals(body(closure)) |> ensure_last_expr_sym()
   base::body(closure) <- body
-  # body <- rlang::zap_srcref(body)
-
-  scope <- new_scope(closure, parent)
-  scope_set(
-    scope,
-    "return_names",
-    unique(unname(closure_return_var_names(closure)))
+  returns <- closure_return_var_names(closure)
+  is_list_return <- is_call(last(body), quote(list))
+  scope <- new_scope(
+    closure,
+    parent,
+    return_names = unique(unname(returns)),
+    source_names = c(name, source_names)
   )
 
-  # inject symbols for var sizes in declare calls, so like:
-  #   declare(type(foo = integer(nr, NA)),
-  #           type(bar = integer(nr, 3)))
-  # become:
-  #   declare(type(foo = integer(foo_dim_1_, foo_dim_2_)),
-  #           type(bar = integer(foo_dim_1_, 3L)))
-  body <- substitute_declared_sizes(body)
-  stmts <- as.list(body)[-1L]
-  body <- compile_nonreturn_statements(drop_last(stmts), scope)$code
+  # Only lowering sees the dimension symbols inserted for NA axes.
+  stmts <- as.list(substitute_declared_sizes(body))[-1L]
+  code <- compile_statements(drop_last(stmts), scope)$code
 
-  # check all input vars were declared
-  # TODO: this check might be too late, because r2f() might throw cryptic errors
-  # when handling undeclared variables. Either throw better errors from r2f(), or
-  # handle all declares first
   for (arg_name in names(formals(closure))) {
     var <- get0(arg_name, scope)
     if (is.null(var) || !inherits(var, Variable)) {
@@ -47,9 +30,9 @@ new_fortran_subroutine <- function(
     }
   }
 
-  # Ensure return vars are marked (primarily to mark logical outputs as integer
-  # storage for bind(c) and to support early "external-ness" checks).
-  for (return_name in unique(unname(scope_return_var_names(scope)))) {
+  # Mark expanded outputs, including the individual components of an SVD.
+  returns <- expand_return_names(returns, scope, is_list_return)
+  for (return_name in unique(unname(returns))) {
     if (!is.null(var <- get0(return_name, scope))) {
       stopifnot(inherits(var, Variable))
       var@is_return <- TRUE
@@ -60,49 +43,50 @@ new_fortran_subroutine <- function(
     }
   }
 
-  uses_errors <- scope_uses_errors_flag(scope)
-  uses_openmp <- scope_uses_openmp_flag(scope)
-  manifest <- r2f.scope(scope, include_errors = uses_errors)
-  local_allocs <- attr(manifest, "local_allocations", exact = TRUE) %||%
-    character()
-  fsub_arg_names <- attr(manifest, "signature", TRUE)
-
-  internal_procs <- scope_get(scope, "internal_procs", default = list()) %||%
-    list()
-  contains_entries <- c(
-    lapply(internal_procs, `[[`, "code") |>
-      unlist(use.names = FALSE),
-    if (uses_errors) quickr_error_helper_fortran(openmp = uses_openmp)
+  manifest <- subroutine_manifest(scope, returns)
+  FortranSubroutine(
+    emit_subroutine(name, scope, manifest, code),
+    name = name,
+    signature = manifest$signature,
+    arguments = manifest$arguments,
+    return_names = returns,
+    returns_list = is_list_return || length(returns) > 1L,
+    scope = scope,
+    closure = closure
   )
-  contains_block <- if (length(contains_entries)) {
-    procs_code <- str_flatten_lines(contains_entries)
-    str_flatten_lines("contains", indent(procs_code))
-  } else {
-    NULL
-  }
-  contains_block_indented <- if (is.null(contains_block)) {
-    NULL
-  } else {
-    indent(contains_block)
-  }
-  body_code <- if (length(local_allocs)) {
-    str_flatten_lines(local_allocs, "", body)
-  } else {
-    body
-  }
-  body_section <- indent(body_code)
-  if (!is.null(contains_block_indented)) {
-    body_section <- str_flatten_lines(body_section, "", contains_block_indented)
+}
+
+emit_subroutine_body <- function(body, scope, allocations) {
+  if (length(allocations)) {
+    body <- str_flatten_lines(allocations, "", body)
   }
 
+  entries <- c(
+    lapply(scope_state(scope)$internal_procs, function(variants) {
+      Map(emit_internal_subroutine, names(variants), variants)
+    }) |>
+      unlist(use.names = FALSE),
+    if (scope_uses_errors(scope)) {
+      quickr_error_helper_fortran(openmp = scope_uses_openmp(scope))
+    }
+  )
+  if (!length(entries)) {
+    return(indent(body))
+  }
+  contains <- str_flatten_lines("contains", indent(str_flatten_lines(entries)))
+  str_flatten_lines(indent(body), "", indent(contains))
+}
+
+emit_subroutine <- function(name, scope, manifest, body) {
   uses_rng <- scope_uses_rng(scope)
   used_iso_bindings <- iso_c_binding_symbols(
     vars = scope_vars(scope),
     body_code = body,
-    logical_is_c_int = function(var) var@name %in% fsub_arg_names,
+    logical_is_c_int = function(var) var@name %in% manifest$signature,
     uses_rng = uses_rng,
-    include_errors = uses_errors
+    include_errors = scope_uses_errors(scope)
   )
+  declarations <- manifest$declarations
   if (uses_rng) {
     rng_interface <- glue::trim(
       '
@@ -115,31 +99,21 @@ new_fortran_subroutine <- function(
       '
     )
 
-    manifest <- str_flatten_lines(manifest, "", rng_interface)
+    declarations <- str_flatten_lines(declarations, "", rng_interface)
   }
   subroutine <- glue(
     "
-subroutine {name}({str_flatten_commas(fsub_arg_names)}) {fortran_bind_clause(name)}
+subroutine {name}({str_flatten_commas(manifest$signature)}) {fortran_bind_clause(name)}
   use iso_c_binding, only: {str_flatten_commas(used_iso_bindings)}
   implicit none
 
-{indent(manifest)}
+{indent(declarations)}
 
-{body_section}
+{emit_subroutine_body(body, scope, manifest$local_allocations)}
 end subroutine
     "
   )
-  subroutine <- glue::trim(subroutine)
-
-  subroutine <- insert_fortran_line_continuations(subroutine)
-
-  FortranSubroutine(
-    subroutine,
-    name = name,
-    signature = fsub_arg_names,
-    scope = scope,
-    closure = closure
-  )
+  insert_fortran_line_continuations(glue::trim(subroutine))
 }
 
 check_fortran_subroutine_name_valid <- function(name) {

@@ -1,24 +1,6 @@
 # r2f-iterables-helpers.R
 # Generic helpers for iterable sequences and for-loop iteration.
 
-# Determine the context in which an iterable is used.
-# Used by: r2f-sequences.R
-r2f_iterable_context <- function(calls) {
-  if (is.null(calls) || !length(calls)) {
-    return(NULL)
-  }
-  calls <- drop_last(calls)
-  if (!length(calls)) {
-    return(NULL)
-  }
-  parent_call <- last(calls)
-  if (parent_call %in% c("[", "for")) {
-    parent_call
-  } else {
-    NULL
-  }
-}
-
 # Flatten a rank>1 value to a rank-1 vector, matching R's column-major
 # drop-dims semantics for as.double()/as.integer()/as.vector() and
 # matrix arguments to c(). Scalars and rank-1 values pass through
@@ -66,7 +48,7 @@ flatten_to_vector <- function(x, scope, hoist) {
 }
 
 # Compute the length expression for a Variable value.
-# Used by: r2f-sequences.R, r2f-control-flow.R
+# Used by: seq_like_r2f(), compile_sapply_assignment()
 value_length_expr <- function(value) {
   stopifnot(inherits(value, Variable))
   if (passes_as_scalar(value)) {
@@ -158,7 +140,7 @@ emit_seq_step_runtime_checks <- function(from, to, by, hoist, scope) {
 }
 
 # Parse a seq-like call into its components.
-# Used by: r2f-sequences.R, r2f-control-flow.R
+# Used by: seq_like_r2f()
 seq_like_parse <- function(name, args, scope) {
   stopifnot(is_string(name))
   switch(
@@ -226,13 +208,14 @@ seq_like_parse <- function(name, args, scope) {
 }
 
 # Translate a seq-like call to Fortran.
-# Used by: r2f-sequences.R, r2f-control-flow.R
+# Used by: r2f-sequences.R, r2f_for_iterable()
 seq_like_r2f <- function(
   name,
   args,
   scope,
   ...,
-  context = NULL,
+  hoist,
+  use,
   reversed = FALSE
 ) {
   info <- seq_like_parse(name, args, scope)
@@ -241,35 +224,31 @@ seq_like_r2f <- function(
 
   state <- switch(
     kind,
-    `:` = {
-      from <- r2f(info$from, scope, ...)
-      to <- r2f(info$to, scope, ...)
-      list(
-        from = from,
-        to = to,
-        by = Fortran(glue("sign(1, {to}-{from})"), Variable("integer")),
-        len_expr = len_expr,
-        omit_step = FALSE
-      )
-    },
+    `:` = ,
     seq = {
-      from <- r2f(info$from, scope, ...)
-      to <- r2f(info$to, scope, ...)
+      bounds <- list(info$from, info$to)
+      if (!is.null(info$by)) {
+        bounds[[3L]] <- info$by
+      }
+      values <- lower_operands_in_order(bounds, scope, ..., hoist = hoist)
+      from <- values[[1L]]
+      to <- values[[2L]]
       by <- if (is.null(info$by)) {
         Fortran(glue("sign(1, {to}-{from})"), Variable("integer"))
       } else {
-        r2f(info$by, scope, ...)
+        values[[3L]]
       }
 
       if (
-        from@value@mode != "integer" ||
-          to@value@mode != "integer" ||
-          by@value@mode != "integer"
+        kind == "seq" &&
+          (from@value@mode != "integer" ||
+            to@value@mode != "integer" ||
+            by@value@mode != "integer")
       ) {
         stop("non-integer seq()'s not implemented yet.")
       }
 
-      if (isTRUE(reversed)) {
+      if (kind == "seq" && isTRUE(reversed)) {
         if (!passes_as_scalar(from@value) || !passes_as_scalar(to@value)) {
           stop("seq() iterable bounds must be scalars")
         }
@@ -287,7 +266,7 @@ seq_like_r2f <- function(
       )
     },
     seq_len = {
-      n <- r2f(info$n, scope, ...)
+      n <- r2f(info$n, scope, ..., hoist = hoist)
       if (n@value@mode != "integer" || !passes_as_scalar(n@value)) {
         stop("seq_len() expects an integer scalar")
       }
@@ -304,12 +283,16 @@ seq_like_r2f <- function(
       )
     },
     seq_along = {
-      x <- r2f(info$arg, scope, ...)
+      x <- r2f(info$arg, scope, ..., hoist = hoist)
       if (is.null(x@value)) {
         stop("seq_along() argument must have a value")
       }
       len_expr <- value_length_expr(x@value)
-      end <- if (passes_as_scalar(x@value)) "1" else glue("size({x})")
+      end <- if (passes_as_scalar(x@value)) {
+        "1"
+      } else {
+        glue("size({shape_operand(x)})")
+      }
       list(
         from = Fortran("1", Variable("integer")),
         to = Fortran(end, Variable("integer")),
@@ -326,19 +309,14 @@ seq_like_r2f <- function(
   len_expr <- state$len_expr
   omit_step <- state$omit_step
 
-  context <- context %||% r2f_iterable_context(list(...)$calls)
-  if (is.null(context)) {
-    context <- "value"
-  }
-
   check_step_at_runtime <- kind == "seq" &&
     seq_like_step_needs_runtime_check(info)
-  if (check_step_at_runtime && context != "[") {
+  if (check_step_at_runtime && use != "index") {
     emit_seq_step_runtime_checks(
       from,
       to,
       by,
-      hoist = list(...)$hoist,
+      hoist = hoist,
       scope = scope
     )
   }
@@ -353,7 +331,7 @@ seq_like_r2f <- function(
     len_expr <- NA_integer_
   }
   if (
-    context == "value" &&
+    !use %in% c("loop", "index") &&
       is_wholenumber(len_expr) &&
       identical(as.integer(len_expr), 1L)
   ) {
@@ -373,13 +351,13 @@ seq_like_r2f <- function(
     step <- by
   }
 
-  if (context == "for") {
+  if (use == "loop") {
     fr <- if (omit_step) {
       glue("{start}, {end}")
     } else {
       glue("{start}, {end}, {step}")
     }
-  } else if (context == "[") {
+  } else if (use == "index") {
     # Validate statically-known unsupported bounds and seq() step semantics.
     # Dynamically computed array bounds remain the caller's responsibility.
     if (kind %in% c(":", "seq")) {
@@ -388,18 +366,15 @@ seq_like_r2f <- function(
         from,
         to,
         by_f = by,
-        hoist = list(...)$hoist,
+        hoist = hoist,
         scope = scope
       )
     }
-    fr <- if (omit_step) {
-      glue("{start}:{end}")
-    } else {
-      glue("{start}:{end}:{step}")
+    bounds <- list(start, end)
+    if (!omit_step) {
+      bounds[[3L]] <- step
     }
-    # The lowered triplet includes the stride and distinguishes separate
-    # calls in a bound by the temporaries holding their results.
-    val@sections <- list(as.character(fr))
+    return(subscript_section(bounds, val))
   } else {
     i <- scope_unique_var(scope, "integer")
     fr <- if (omit_step) {
@@ -505,47 +480,6 @@ r2f_unwrap_for_iterable <- function(iterable) {
   list(iterable = iterable, reversed = reversed)
 }
 
-# Check if an iterable is a singleton sequence of 1.
-# Used by: r2f-control-flow.R
-iterable_is_singleton_one <- function(iterable, scope) {
-  is_one <- function(x) {
-    is_wholenumber(x) && identical(as.integer(x), 1L)
-  }
-
-  if (!is.call(iterable) || !is.symbol(iterable[[1L]])) {
-    return(FALSE)
-  }
-
-  name <- as.character(iterable[[1L]])
-  if (!name %in% c(":", "seq", "seq_len", "seq_along")) {
-    return(FALSE)
-  }
-
-  args <- as.list(iterable)[-1L]
-  info <- tryCatch(seq_like_parse(name, args, scope), error = function(e) NULL)
-  if (is.null(info)) {
-    return(FALSE)
-  }
-
-  switch(
-    info$kind,
-    seq_len = is_one(info$n),
-    seq_along = {
-      arg <- info$arg
-      if (is.symbol(arg)) {
-        var <- get0(as.character(arg), scope)
-        if (inherits(var, Variable) && passes_as_scalar(var)) {
-          return(TRUE)
-        }
-      }
-      FALSE
-    },
-    `:` = is_one(info$from) && is_one(info$to),
-    seq = is_one(info$from) && is_one(info$to),
-    FALSE
-  )
-}
-
 # Translate a for-loop iterable to Fortran.
 # Used by: r2f-control-flow.R
 r2f_for_iterable <- function(iterable, scope, ...) {
@@ -577,36 +511,15 @@ r2f_for_iterable <- function(iterable, scope, ...) {
   }
 
   if (!reversed) {
-    return(r2f(iterable, scope, ...))
+    return(r2f(iterable, scope, ..., use = "loop"))
   }
 
-  args <- as.list(iterable)[-1L]
-  switch(
+  seq_like_r2f(
     name,
-    `:` = seq_like_r2f(":", args, scope, ..., context = "for", reversed = TRUE),
-    seq_len = seq_like_r2f(
-      "seq_len",
-      args,
-      scope,
-      ...,
-      context = "for",
-      reversed = TRUE
-    ),
-    seq_along = seq_like_r2f(
-      "seq_along",
-      args,
-      scope,
-      ...,
-      context = "for",
-      reversed = TRUE
-    ),
-    seq = seq_like_r2f(
-      "seq",
-      args,
-      scope,
-      ...,
-      context = "for",
-      reversed = TRUE
-    )
+    as.list(iterable)[-1L],
+    scope,
+    ...,
+    use = "loop",
+    reversed = TRUE
   )
 }

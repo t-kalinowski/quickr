@@ -3,16 +3,16 @@
 
 # --- Handlers ---
 
-r2f_handlers[["declare"]] <- function(args, scope, ...) {
+r2f_handlers[["declare"]] <- function(args, scope, ..., hoist) {
   for (a in args) {
     if (is_missing(a)) {
       next
     }
     if (is_parallel_decl_call(a)) {
-      if (has_pending_parallel(scope)) {
+      if (!is.null(hoist$parallel)) {
         stop("parallel()/omp() declaration already pending.", call. = FALSE)
       }
-      set_pending_parallel(scope, parse_parallel_decl(a))
+      hoist$parallel <- parse_parallel_decl(a)
     } else if (is_type_call(a)) {
       var <- type_call_to_var(a)
       r_name <- var@r_name %||% var@name
@@ -22,7 +22,7 @@ r2f_handlers[["declare"]] <- function(args, scope, ...) {
       }
       scope[[r_name]] <- var
     } else if (is_call(a, quote(`{`))) {
-      Recall(as.list(a)[-1], scope)
+      Recall(as.list(a)[-1], scope, hoist = hoist)
     }
   }
 
@@ -59,13 +59,21 @@ r2f_handlers[["stop"]] <- function(args, scope = NULL, ...) {
     msg <- args[[1L]]
   }
 
-  mark_scope_uses_errors(scope)
+  scope_mark_uses_errors(scope)
   Fortran(str_flatten_lines(quickr_error_fortran_lines(msg, scope = scope)))
 }
 
-r2f_handlers[["("]] <- function(args, scope, ...) {
-  x <- r2f(args[[1L]], scope, ...)
-  Fortran(glue("({x})"), x@value)
+r2f_handlers[["("]] <- function(args, scope, ..., request) {
+  x <- r2f(args[[1L]], scope, ..., use = request$use)
+  # A fill is consumed directly. Sections and DO ranges are syntax
+  # inside a designator or a loop header.
+  if (x@scalar_fill || !is.null(x@section) || request$use == "loop") {
+    return(x)
+  }
+  # Grouping changes only precedence. Keep the expression's representation
+  # and any write to the caller's destination.
+  S7_data(x) <- paste0("(", x, ")")
+  x
 }
 
 r2f_handlers[["$"]] <- function(args, scope, ..., hoist = NULL) {
@@ -128,17 +136,6 @@ r2f_handlers[["$"]] <- function(args, scope, ..., hoist = NULL) {
 }
 
 r2f_handlers[["{"]] <- function(args, scope, ..., hoist = NULL) {
-  # every top level R-expr / fortran statement gets its own hoist target.
-  x <- vector("list", length(args))
-  for (i in seq_along(args)) {
-    stmt <- args[[i]]
-    check_pending_parallel_target(stmt, scope)
-    x[[i]] <- r2f(stmt, scope, ...)
-  }
-  check_pending_parallel_consumed(scope)
-  code <- str_flatten_lines(x)
-
-  # browser()
-  value <- (if (length(args)) last(x)@value) %||% Variable()
-  Fortran(code, value)
+  block <- compile_statements(args, scope, ..., require_void = FALSE)
+  Fortran(block$code, block$value %||% Variable())
 }

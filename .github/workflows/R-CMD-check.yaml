@@ -22,7 +22,12 @@ jobs:
         config:
           - {os: macos-latest,   r: 'release'}
           - {os: windows-latest, r: 'release'}
-          - {os: ubuntu-latest,   r: 'devel', http-user-agent: 'release'}
+          - os: ubuntu-latest
+            r: devel
+            http-user-agent: release
+            # R-devel calls registerNativeSpecs() when loading compiled packages.
+            # Use r-lib/pkgload#349 until a release fixes r-lib/pkgload#348.
+            pkgload: github::r-lib/pkgload@f28e0c7861677441db58698d5996a47d5bfcdd91
           - {os: ubuntu-latest,   r: 'release'}
           - {os: ubuntu-latest,   r: 'oldrel-1'}
 
@@ -48,7 +53,9 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          extra-packages: any::rcmdcheck
+          extra-packages: |
+            any::rcmdcheck
+            ${{ matrix.config.pkgload }}
           needs: check
 
       - uses: r-lib/actions/check-r-package@v2

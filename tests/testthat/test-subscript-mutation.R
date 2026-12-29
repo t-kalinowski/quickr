@@ -1,5 +1,20 @@
 skip_on_cran()
 
+test_that("scalar subscripts preserve grouped indices and evaluate index calls", {
+  fn <- function(x, i) {
+    declare(type(x = double(1)), type(i = integer(1)))
+    index <- function() {
+      i <<- i + 1L
+      i
+    }
+    x[(1L)] <- x[index()] + 1
+    c(x[(1L)], x[seq_along(x)], i)
+  }
+
+  expect_quick_identical(fn, list(4, 0L))
+  expect_translation_snapshots(fn)
+})
+
 test_that("subscript replacement preserves inputs that are not returned", {
   fn <- function(x) {
     declare(type(x = double(3)))

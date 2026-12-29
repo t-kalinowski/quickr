@@ -9,6 +9,29 @@ test_that("rep.int works in subset indexing", {
   expect_quick_identical(f, list(as.double(1:10)))
 })
 
+test_that("rep.int reads the index before evaluating the count", {
+  fn <- function(x, i) {
+    declare(type(x = double(n)), type(i = integer(1)))
+    change <- function() {
+      i <<- 2L
+      2L
+    }
+    sum(x[rep.int(i, change())])
+  }
+  expect_quick_identical(fn, list(c(3, 4, 5), 1L))
+  expect_translation_snapshots(fn)
+})
+
+test_that("grouping preserves index syntax on reads and replacements", {
+  fn <- function(x) {
+    declare(type(x = double(4)))
+    x[(1L:2L)] <- x[(rep.int(3L, 2L))]
+    x
+  }
+  expect_quick_identical(fn, c(1, 2, 3, 4))
+  expect_translation_snapshots(fn)
+})
+
 test_that("rep.int is not silently supported outside subset indexing", {
   # Regression: a rep.int() handler intended for subscripts must not change
   # program semantics when called as a general value constructor.

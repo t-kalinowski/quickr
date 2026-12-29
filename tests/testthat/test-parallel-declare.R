@@ -4,9 +4,10 @@ test_that("declare(parallel()) and declare(omp()) parallelize loops", {
   skip_if_no_openmp()
 
   parallel_for <- function(x, n) {
-    declare(type(x = double(n)), type(n = integer(1)), type(out = double(n)))
+    declare(type(n = integer(1)), type(out = double(n)))
     out <- double(n)
     declare(parallel())
+    declare(type(x = double(n)))
     for (i in seq_len(n)) {
       out[i] <- x[i] + 1
     }
@@ -256,6 +257,16 @@ test_that("parallel declarations require supported targets", {
     x
   }
 
+  duplicate <- function(x) {
+    declare(type(x = double(1)))
+    declare(parallel())
+    declare({
+      omp()
+    })
+    x
+  }
+
+  expect_error(quick(duplicate), "declaration already pending")
   expect_error(
     quick(wrong_target),
     regexp = "parallel\\(\\)/omp\\(\\) must be followed by a for-loop or sapply\\(\\)"

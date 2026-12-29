@@ -105,7 +105,8 @@ Variable := new_class(
 
     modified = prop_bool,
 
-    loop_is_singleton = prop_bool,
+    # Compiler-created storage cannot be a target of a closure's <<-.
+    is_temporary = prop_bool,
 
     r = new_property(NULL | class_language | class_atomic, setter = set_r),
 
@@ -143,10 +144,6 @@ Variable := new_class(
         }
       }
     ),
-
-    # TRUE when the variable is available via host association and should not
-    # be redeclared in the local scope.
-    host_associated = prop_bool,
 
     # When set, references to this variable should treat the named dummy
     # argument as an optional input (e.g., is.null() -> .not. present()).
@@ -190,9 +187,22 @@ Fortran := new_class(
     # properties rather than ad-hoc attributes so they are discoverable and
     # consistently propagated with the Fortran object.
     logical_booleanized = prop_bool,
+    # The variable describes storage. The expression may already have
+    # converted that storage to a Fortran logical, as in (x /= 0).
+    logical_as_int = new_property(
+      class_logical,
+      getter = function(self) {
+        !is.null(self@value) &&
+          logical_as_int(self@value) &&
+          !self@logical_booleanized
+      }
+    ),
     writes_to_dest = prop_bool,
     # A scalar expression broadcast to the dimensions in @value.
     scalar_fill = prop_bool,
+    # A triplet in an array designator has scalar bounds. Its spelling
+    # cannot be used as a standalone Fortran expression.
+    section = new_property(NULL | class_list),
 
     r = new_property(
       NULL | class_language | class_atomic | class_function,
@@ -228,7 +238,12 @@ FortranSubroutine := new_class(
   Fortran,
   properties = list(
     name = prop_string,
+    # The native signature also includes sizes and any error buffer.
+    # Arguments are the distinct R bindings in native argument order.
     signature = class_character,
+    arguments = class_list,
+    return_names = class_character,
+    returns_list = prop_bool,
     closure = class_function,
     scope = NULL | class_environment,
     c_bridge = new_property(

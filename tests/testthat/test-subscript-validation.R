@@ -40,6 +40,32 @@ test_that("negative and zero subscripts are rejected at compile time", {
   expect_error(quick(fnm), "negative subscripts|subscripts must be positive")
 })
 
+test_that("a literal subscript cannot exceed a local scalar's length", {
+  for (index in alist((2L), seq(2L, 2L), rep.int(2L, 1L))) {
+    fn <- eval(bquote(function() {
+      x <- 4
+      x[.(index)]
+    }))
+    expect_error(quick(fn), "subscript exceeds")
+  }
+})
+
+test_that("replacement requires a named target and scalar or vector indices", {
+  nested <- function(x) {
+    declare(type(x = double(3)))
+    x[1:2][1] <- 0
+    x
+  }
+  expect_error(quick(nested), "assignment targets must be symbols")
+
+  matrix_index <- function(x, i) {
+    declare(type(x = double(n)), type(i = integer(m, k)))
+    x[i] <- 0
+    x
+  }
+  expect_error(quick(matrix_index), "logical or integer of rank 0 or 1")
+})
+
 test_that("double negation remains a positive subscript", {
   fn <- function(x) {
     declare(type(x = double(4)))
@@ -193,11 +219,13 @@ test_that("literal in-range bounds emit no guard; bad literals error at compile 
   expect_translation_snapshots(fn) # pins the absence of a guard
   expect_quick_identical(fn, list(as.double(1:5)))
 
-  fbad <- function(x) {
-    declare(type(x = double(5)))
-    x[0:2]
+  for (index in alist(0:2, (0:2))) {
+    fbad <- eval(bquote(function(x) {
+      declare(type(x = double(5)))
+      x[.(index)]
+    }))
+    expect_error(quick(fbad), "bounds >= 1")
   }
-  expect_error(quick(fbad), "bounds >= 1")
 })
 
 test_that("non-singleton x[seq(a, b, by)] validates the step", {

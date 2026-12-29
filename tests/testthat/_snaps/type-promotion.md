@@ -295,7 +295,6 @@
           integer(c_int) :: btmp2_
       
           btmp2_ = 0_c_int
-      
           if (size(x, kind=c_ptrdiff_t) > 0_c_ptrdiff_t) then
             if (btmp2_ == 0_c_int) then
               btmp1_ = real(maxval(x), kind=c_double)
@@ -304,7 +303,6 @@
               btmp1_ = max(btmp1_, real(maxval(x), kind=c_double))
             end if
           end if
-      
           if (btmp2_ == 0_c_int) then
             btmp1_ = 2.5_c_double
             btmp2_ = 1_c_int

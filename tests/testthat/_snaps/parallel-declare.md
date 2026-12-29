@@ -34,7 +34,7 @@
       
       
         !$omp parallel do
-        do tmp1_ = 1_c_int, 3_c_int
+        do tmp1_ = 1, 3_c_int
           call closure1_(tmp1_, out(tmp1_))
       
         end do

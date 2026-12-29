@@ -1,21 +1,7 @@
-# r2f-sequences.R
-# Handlers for sequence generation: :, seq, seq_len, seq_along
-
-# --- Handlers ---
-
-r2f_handlers[[":"]] <- function(args, scope, ...) {
-  seq_like_r2f(":", args, scope, ...)
-}
-
-
-r2f_handlers[["seq"]] <- function(args, scope, ...) {
-  seq_like_r2f("seq", args, scope, ...)
-}
-
-r2f_handlers[["seq_len"]] <- function(args, scope, ...) {
-  seq_like_r2f("seq_len", args, scope, ...)
-}
-
-r2f_handlers[["seq_along"]] <- function(args, scope, ...) {
-  seq_like_r2f("seq_along", args, scope, ...)
-}
+# All four operations can supply values, index sections or loop bounds.
+register_r2f_handler(
+  c(":", "seq", "seq_len", "seq_along"),
+  function(args, scope, ..., request) {
+    seq_like_r2f(request$op, args, scope, ..., use = request$use)
+  }
+)

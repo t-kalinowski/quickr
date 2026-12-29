@@ -42,7 +42,7 @@
           return
         end if
         out = 0.0_c_double
-        do tmp1_ = 1_c_int, x__len_
+        do tmp1_ = 1, size(out)
           call closure1_(tmp1_, out(tmp1_))
       
         end do
