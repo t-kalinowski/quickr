@@ -267,10 +267,7 @@ register_r2f_handler(
     }
     if (!existing_binding) {
       var@input_shape <- value@value@input_shape
-      # An integer-backed logical expression such as rev(x) retains its
-      # representation. A logical read of the same input has been converted.
-      var@logical_as_int <- logical_as_int(value@value) &&
-        !value@logical_booleanized
+      var@logical_as_int <- value@logical_as_int
       var@r <- value@r
     } else {
       value <- prepare_reassignment(name, var, value, scope, hoist)
@@ -304,8 +301,7 @@ replacement_value_before_indices <- function(
       mode = value@value@mode,
       dims = dims,
       hoist = hoist,
-      logical_as_int = logical_as_int(value@value) &&
-        !isTRUE(value@logical_booleanized)
+      logical_as_int = value@logical_as_int
     )
     indices_hoist$replay_into(hoist)
   }
