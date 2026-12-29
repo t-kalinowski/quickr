@@ -1,53 +1,11 @@
 # Recursive R-to-Fortran translation. Handlers return a Fortran expression
 # or statement and record work that must precede it in the statement hoist.
 
-# --- Scope Helpers ---
-
 logical_as_int_symbol <- function(var) {
   inherits(var, Variable) &&
     identical(var@mode, "logical") &&
     logical_as_int(var)
 }
-
-scope_is_closure <- function(scope) {
-  inherits(scope, "quickr_scope") && identical(scope_kind(scope), "closure")
-}
-
-scope_fortran_names <- function(scope) {
-  stopifnot(inherits(scope, "quickr_scope"))
-  out <- character()
-  while (inherits(scope, "quickr_scope")) {
-    vars <- scope_vars(scope)
-    out <- c(out, map_chr(vars, \(v) v@name %||% ""))
-    scope <- parent.env(scope)
-  }
-  unique(out[nzchar(out)])
-}
-
-make_shadow_fortran_name <- function(
-  scope,
-  base,
-  suffix = "__local_",
-  used = scope_fortran_names(scope)
-) {
-  stopifnot(inherits(scope, "quickr_scope"), is_string(base), is_string(suffix))
-  used <- tolower(used)
-  candidate <- paste0(base, suffix)
-  if (!tolower(candidate) %in% used) {
-    return(candidate)
-  }
-  i <- 1L
-  repeat {
-    candidate <- paste0(base, suffix, i, "_")
-    if (!tolower(candidate) %in% used) {
-      return(candidate)
-    }
-    i <- i + 1L
-  }
-}
-
-
-# --- Main Translation Engine ---
 
 r2f <- function(
   e,

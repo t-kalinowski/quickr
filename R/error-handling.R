@@ -12,19 +12,6 @@ is_quickr_error_msg <- function(name) {
   identical(name, quickr_error_msg_name())
 }
 
-scope_root_for_errors <- function(scope) {
-  if (!inherits(scope, "quickr_scope")) {
-    return(scope)
-  }
-  while (
-    !identical(scope_kind(scope), "subroutine") &&
-      inherits(parent.env(scope), "quickr_scope")
-  ) {
-    scope <- parent.env(scope)
-  }
-  scope
-}
-
 mark_scope_uses_errors <- function(scope) {
   # A procedure needs to propagate only its own errors, including errors
   # from nested callees. The root also needs the shared error buffer.
@@ -39,11 +26,7 @@ mark_scope_uses_errors <- function(scope) {
 }
 
 scope_uses_errors <- function(scope) {
-  root <- scope_root_for_errors(scope)
-  if (!inherits(root, "quickr_scope")) {
-    return(FALSE)
-  }
-  scope_uses_errors_flag(root)
+  scope_uses_errors_flag(scope_root(scope))
 }
 
 fortran_string_literal <- function(x) {

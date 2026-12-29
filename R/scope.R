@@ -55,104 +55,52 @@ print.quickr_ordered_env <- function(x, ...) {
 }
 
 
-new_scope <- function(closure, parent = emptyenv()) {
+# The environment chain models R lexical lookup. Fortran internal procedures
+# are siblings, so a formal scope's native parent is always the root.
+new_scope <- function(
+  closure,
+  parent = emptyenv(),
+  kind = "subroutine",
+  return_names = character(),
+  defer_errors = FALSE,
+  forbid_superassign = character()
+) {
   scope <- new_ordered_env(parent = parent)
-  class(scope) <- unique(c("quickr_scope", class(scope)))
+  class(scope) <- c("quickr_scope", class(scope))
   state <- new.env(parent = emptyenv())
   attr(scope, "state") <- state
 
   state$closure <- closure
-  state$kind <- if (is.null(closure)) "block" else "subroutine"
-  state$return_names <- character()
-  state$internal_procs <- list()
-  state$block_name_state <- if (
-    is.null(closure) &&
-      inherits(parent, "quickr_scope") &&
-      identical(scope_kind(parent), "block")
-  ) {
-    attr(parent, "state", exact = TRUE)$block_name_state
+  state$kind <- kind
+  state$return_names <- return_names
+  state$forbid_superassign <- forbid_superassign
+  if (kind == "subroutine") {
+    state$root <- scope
+    state$internal_procs <- list()
+    state$proc_index <- 0L
   } else {
-    counter <- new.env(parent = emptyenv())
-    counter$i <- 0L
-    counter
+    state$root <- scope_root(parent)
   }
-  state$generated_name_state <- if (
-    is.null(closure) && inherits(parent, "quickr_scope")
-  ) {
-    attr(parent, "state", exact = TRUE)$generated_name_state
+  state$fortran_parent <- if (kind == "closure_formals") state$root else parent
+
+  # Nested blocks share a statement's counter. Each new statement can
+  # reuse those names, but later procedure locals must avoid all of them.
+  if (kind == "block") {
+    outer <- scope_state(parent)
+    state$defer_errors <- outer$defer_errors
+    state$registry <- outer$registry
   } else {
-    registry <- new.env(parent = emptyenv())
-    registry$fortran_names <- character()
-    registry$reserved_names <- character()
-    registry
+    state$defer_errors <- defer_errors
+    state$registry <- new.env(parent = emptyenv())
+    state$registry$generated <- character()
+    state$registry$reserved <- character()
   }
-
-  register_generated_var <- function(name, ...) {
-    var <- Variable(..., name = name)
-    scope[[name]] <- var
-    registry <- state$generated_name_state
-    registry$fortran_names <- unique(c(registry$fortran_names, name))
-    var
+  if (kind == "block" && outer$kind == "block") {
+    state$counter <- outer$counter
+  } else {
+    state$counter <- new.env(parent = emptyenv())
+    state$counter$i <- 0L
   }
-
-  state$get_unique_var <- local({
-    i <- 0L
-    function(...) {
-      prefix <- switch(
-        state$kind %||% "subroutine",
-        block = "btmp",
-        closure = "ctmp",
-        subroutine = "tmp",
-        "tmp"
-      )
-      used <- tolower(c(
-        scope_fortran_names(scope),
-        state$generated_name_state$reserved_names
-      ))
-      if (identical(prefix, "btmp")) {
-        counter <- state$block_name_state
-        repeat {
-          counter$i <- counter$i + 1L
-          name <- paste0(prefix, counter$i, "_")
-          if (!tolower(name) %in% used) {
-            break
-          }
-        }
-        return(register_generated_var(name, ...))
-      }
-      repeat {
-        name <- paste0(prefix, i <<- i + 1L, "_")
-        if (!tolower(name) %in% used) {
-          break
-        }
-      }
-      register_generated_var(name, ...)
-    }
-  })
-
-  state$get_unique_proc <- local({
-    i <- 0L
-    function(prefix = "closure") {
-      stopifnot(is_string(prefix))
-      paste0(prefix, i <<- i + 1L, "_")
-    }
-  })
-
-  state$new_child <- function(kind = c("block", "closure")) {
-    kind <- match.arg(kind)
-    child <- new_scope(closure = NULL, parent = scope)
-    scope_set(child, "kind", kind)
-    child
-  }
-
-  state$add_internal_proc <- function(proc) {
-    stopifnot(is.list(proc), is_string(proc$name), is_string(proc$code))
-    procs <- state$internal_procs %||% list()
-    procs[[proc$name]] <- proc
-    state$internal_procs <- procs
-    invisible(proc)
-  }
-
   scope
 }
 

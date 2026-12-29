@@ -156,22 +156,6 @@ block_tmp_allocation_lines <- function(vars, scope) {
   unlist(allocs, use.names = FALSE)
 }
 
-scope_vars <- function(scope) {
-  vars <- as.list(scope)
-  keep(vars, inherits, what = Variable)
-}
-
-scope_var_by_fortran_name <- function(scope, name) {
-  stopifnot(inherits(scope, "quickr_scope"), is_string(name))
-  vars <- scope_vars(scope)
-  var_names <- map_chr(vars, \(var) var@name %||% "")
-  idx <- match(tolower(name), tolower(var_names))
-  if (is.na(idx)) {
-    return(NULL)
-  }
-  vars[[idx]]
-}
-
 iso_c_binding_symbols <- function(
   vars,
   body_code = "",

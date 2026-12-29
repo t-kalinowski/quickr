@@ -29,11 +29,24 @@ scope_set <- function(scope, name, value) {
 }
 
 scope_kind <- function(scope) {
-  scope_get(scope, "kind")
+  scope_state(scope)$kind
 }
 
 scope_closure <- function(scope) {
-  scope_get(scope, "closure")
+  scope_state(scope)$closure
+}
+
+scope_root <- function(scope) {
+  scope_state(scope)$root
+}
+
+scope_is_closure <- function(scope) {
+  inherits(scope, "quickr_scope") && identical(scope_kind(scope), "closure")
+}
+
+scope_vars <- function(scope) {
+  vars <- as.list(scope)
+  keep(vars, inherits, what = Variable)
 }
 
 scope_uses_rng <- function(scope) {
@@ -78,11 +91,7 @@ scope_fortran_binding <- function(name, scope) {
     if (!is.na(idx)) {
       return(scope_variable_binding(names(vars)[[idx]], scope))
     }
-    scope <- if (identical(scope_kind(scope), "closure_formals")) {
-      scope_root(scope)
-    } else {
-      parent.env(scope)
-    }
+    scope <- scope_state(scope)$fortran_parent
   }
   NULL
 }
@@ -98,17 +107,6 @@ scope_mark_host_write <- function(scope, binding) {
     scope <- parent.env(scope)
   }
   invisible()
-}
-
-scope_defers_branch_errors <- function(scope) {
-  while (inherits(scope, "quickr_scope")) {
-    defer <- scope_get(scope, "defer_branch_errors")
-    if (!is.null(defer)) {
-      return(isTRUE(defer))
-    }
-    scope <- parent.env(scope)
-  }
-  FALSE
 }
 
 scope_uses_errors_flag <- function(scope) {
@@ -129,14 +127,6 @@ scope_mark_uses_openmp_flag <- function(scope) {
   invisible(TRUE)
 }
 
-scope_forbid_superassign <- function(scope) {
-  scope_get(scope, "forbid_superassign", character())
-}
-
-scope_host_scope <- function(scope) {
-  scope_get(scope, "host_scope")
-}
-
 # Generated closures are sibling procedures in the root subroutine. Their
 # lexical ancestors' locals and formals are not native host-associated storage.
 scope_procedure_vars <- function(scope) {
@@ -144,11 +134,7 @@ scope_procedure_vars <- function(scope) {
   vars <- list()
   while (inherits(scope, "quickr_scope")) {
     vars <- c(vars, scope_vars(scope))
-    scope <- if (identical(scope_kind(scope), "closure_formals")) {
-      scope_root(scope)
-    } else {
-      parent.env(scope)
-    }
+    scope <- scope_state(scope)$fortran_parent
   }
   vars
 }
@@ -216,42 +202,9 @@ scope_read_variable <- function(name, scope, var = get0(name, scope)) {
   var
 }
 
-scope_new_child <- function(scope, kind) {
-  stopifnot(inherits(scope, "quickr_scope"), is_string(kind))
-  f <- scope_get(scope, "new_child")
-  stopifnot(is.function(f))
-  f(kind)
-}
-
-scope_unique_var <- function(scope, ...) {
-  f <- scope_get(scope, "get_unique_var")
-  stopifnot(is.function(f))
-  f(...)
-}
-
-scope_generated_fortran_names <- function(scope) {
-  registry <- scope_get(scope, "generated_name_state")
-  stopifnot(is.environment(registry))
-  registry$fortran_names
-}
-
-scope_reserve_fortran_name <- function(scope, name) {
-  stopifnot(is_string(name))
-  registry <- scope_get(scope, "generated_name_state")
-  registry$fortran_names <- union(registry$fortran_names, name)
-  registry$reserved_names <- union(registry$reserved_names, name)
-  invisible(name)
-}
-
-scope_unique_proc <- function(scope, prefix = "closure") {
-  stopifnot(is_string(prefix))
-  f <- scope_get(scope, "get_unique_proc")
-  stopifnot(is.function(f))
-  f(prefix = prefix)
-}
-
 scope_add_internal_proc <- function(scope, proc) {
-  f <- scope_get(scope, "add_internal_proc")
-  stopifnot(is.function(f))
-  f(proc)
+  stopifnot(is.list(proc), is_string(proc$name), is_string(proc$code))
+  root <- scope_state(scope_root(scope))
+  root$internal_procs[[proc$name]] <- proc
+  invisible(proc)
 }
