@@ -208,6 +208,7 @@ test_that("range endpoints are evaluated once and in order", {
     sum(x[i:last(), 1L])
   }
   expect_quick_identical(fn, list(matrix(as.double(1:6), 3), 1L))
+  expect_translation_snapshots(fn)
 })
 
 test_that("dropping a singleton range keeps the index read before a later call", {
@@ -220,6 +221,7 @@ test_that("dropping a singleton range keeps the index read before a later call",
     x[i:i, change()]
   }
   expect_quick_identical(fn, list(matrix(as.double(1:6), 3), 1L))
+  expect_translation_snapshots(fn)
 })
 
 test_that("replacement uses the original array and earlier indices", {
