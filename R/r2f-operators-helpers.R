@@ -326,6 +326,22 @@ input_dimension <- function(dim, operand, axis, scope) {
   if (identical(declared_dim(dim), declared)) declared else NULL
 }
 
+# Identical triplets select the same number of elements from either array.
+# Omitted subscripts depend on storage and have no triplet.
+section_triplet <- function(dim, operand, axis) {
+  # A closure result destination is a bare storage name.
+  if (!inherits(operand, Fortran)) {
+    return(NULL)
+  }
+  value <- operand@value
+  # The guard uses NULL for vector length. A promoted singleton can
+  # refer to a different dimension from the vector's own extent.
+  axis <- axis %||% 1L
+  if (axis <= length(value@sections) && identical(dim, value@dims[[axis]])) {
+    value@sections[[axis]]
+  }
+}
+
 # Shared conformability guard emitter. `checker` supplies the caller's
 # static and runtime policy for matching dimensions.
 # A statically known mismatch is a compile error; unknown dimensions get a
@@ -354,6 +370,15 @@ guard_conformable_dims <- function(
     stop(message, call. = FALSE)
   }
   if (verdict$unknown) {
+    if (is.null(left_f) && is.null(right_f)) {
+      section <- section_triplet(left_dim, left, left_axis)
+      if (
+        !is.null(section) &&
+          identical(section, section_triplet(right_dim, right, right_axis))
+      ) {
+        return(invisible(TRUE))
+      }
+    }
     left_guard <- dimension_guard_expr(left_dim, left, left_axis, left_f)
     right_guard <- dimension_guard_expr(right_dim, right, right_axis, right_f)
     equal <- left_guard == right_guard
@@ -830,6 +855,11 @@ infer_result_variable <- function(..., mode = NULL) {
   if (is.null(var)) {
     NULL
   } else {
-    Variable(mode %||% var@mode, var@dims, input_shape = var@input_shape)
+    Variable(
+      mode %||% var@mode,
+      var@dims,
+      input_shape = var@input_shape,
+      sections = var@sections
+    )
   }
 }

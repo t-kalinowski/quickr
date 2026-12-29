@@ -99,6 +99,10 @@
   result type and dimensions, without generating nonempty checks. Unequal
   non-scalar shapes are still rejected; general recycling remains unsupported.
 
+- Elementwise operations such as `x[lo:hi] - y[lo:hi]` now skip the runtime
+  length check when both slices use the same bounds and stride. Unsliced
+  axes still need matching extents.
+
 - `ifelse()` with pure branches and proven matching shapes now avoids temporary
   masks and extra scans. Direct assignments also avoid a result temporary;
   selections nested in other expressions capture their result before later

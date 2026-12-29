@@ -70,6 +70,60 @@ test_that("input dimension proofs follow retained array axes", {
   )
 })
 
+test_that("different strides and separate calls can select different lengths", {
+  strides <- function(x, n) {
+    declare(type(x = double(NA)), type(n = integer(1)))
+    sum(x[seq(1L, n, by = 2L)] - x[seq(1L, n, by = 3L)])
+  }
+  calls <- function(x) {
+    declare(type(x = double(NA)))
+    n <- 1L
+    bump <- function() {
+      n <<- n + 1L
+      n
+    }
+    sum(x[1L:bump()] - x[1L:bump()])
+  }
+  x <- as.double(1:7)
+  expect_error(quick(strides)(x, 7L), "equal lengths")
+  expect_error(quick(calls)(x), "equal lengths")
+})
+
+test_that("stored slices keep their original length when the bound changes", {
+  saved <- function(x) {
+    declare(type(x = double(NA)))
+    n <- 3L
+    a <- x[1L:n]
+    n <- 2L
+    sum(a - x[1L:n])
+  }
+  quotient <- function(x) {
+    declare(type(x = double(NA)))
+    n <- 3L
+    shrink <- function() {
+      n <<- 2L
+      1
+    }
+    sum((x[1L:n] %/% 2) + shrink() * x[1L:n])
+  }
+  x <- c(4, 6, 8)
+  expect_error(quick(saved)(x), "equal lengths")
+  expect_error(quick(quotient)(x), "equal lengths")
+})
+
+test_that("a slice returned by sapply must fit the destination column", {
+  fn <- function(x, n) {
+    declare(type(x = double(m, k)), type(n = integer(1)))
+    out <- matrix(0, nrow(x), ncol(x))
+    out <- sapply(seq_len(ncol(x)), function(j) x[seq_len(n), j])
+    out
+  }
+  x <- matrix(as.double(1:6), 3, 2)
+  qfn <- quick(fn)
+  expect_identical(qfn(x, 3L), fn(x, 3L))
+  expect_error(qfn(x, 2L), "closure result shape does not match output shape")
+})
+
 test_that("shadowed arrays do not inherit root input dimension contracts", {
   for (body in alist(
     {
