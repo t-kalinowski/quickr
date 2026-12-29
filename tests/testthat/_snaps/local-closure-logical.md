@@ -453,3 +453,224 @@
         return _ans;
       }
 
+# logical bindings and logical expressions can share a closure
+
+    Code
+      fn
+    Output
+      function(x) {
+          declare(type(x = logical(NA)))
+          flip <- function(value) !value
+          negated <- flip(x)
+          original <- flip(!x)
+          list(negated = negated, original = original)
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, negated, original, x__len_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_int, c_null_char, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! sizes
+        integer(c_ptrdiff_t), intent(in), value :: x__len_
+      
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
+        ! args
+        integer(c_int), intent(in) :: x(x__len_) ! logical
+        integer(c_int), intent(out) :: negated(x__len_) ! logical
+        integer(c_int), intent(out) :: original(x__len_) ! logical
+        ! manifest end
+      
+      
+      
+        call flip(x, negated)
+        if (quickr_err_msg(1) /= c_null_char) return
+        call closure1_((.not. (x/=0)), original)
+        if (quickr_err_msg(1) /= c_null_char) return
+      
+        contains
+          subroutine flip(value, res)
+            use iso_c_binding, only: c_int, c_ptrdiff_t
+            implicit none
+      
+            integer(c_int), intent(in) :: value(:) ! logical
+            integer(c_int), intent(out) :: res(:) ! logical
+      
+      
+            if (size((.not. (value/=0)), 1, kind=c_ptrdiff_t) /= size(res, 1, kind=c_ptrdiff_t)) then
+              call quickr_set_error_msg("closure result shape does not match output shape")
+              return
+            end if
+            res = (.not. (value/=0))
+          end subroutine
+          subroutine closure1_(value, res)
+            use iso_c_binding, only: c_int, c_ptrdiff_t
+            implicit none
+      
+            logical, intent(in) :: value(:) ! logical
+            integer(c_int), intent(out) :: res(:) ! logical
+      
+      
+            if (size((.not. value), 1, kind=c_ptrdiff_t) /= size(res, 1, kind=c_ptrdiff_t)) then
+              call quickr_set_error_msg("closure result shape does not match output shape")
+              return
+            end if
+            res = (.not. value)
+          end subroutine
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const int* const x__,
+        int* const negated__,
+        int* const original__,
+        const R_xlen_t x__len_,
+        char* quickr_err_msg);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != LGLSXP) {
+          Rf_error("typeof(x) must be 'logical', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const int* const x__ = LOGICAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        const R_xlen_t negated__len_ = x__len_;
+        SEXP negated = PROTECT(Rf_allocVector(LGLSXP, negated__len_));
+        int* negated__ = LOGICAL(negated);
+        const R_xlen_t original__len_ = x__len_;
+        SEXP original = PROTECT(Rf_allocVector(LGLSXP, original__len_));
+        int* original__ = LOGICAL(original);
+        
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
+        fn(
+          x__,
+          negated__,
+          original__,
+          x__len_,
+          quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
+        
+        SEXP _ans = PROTECT(Rf_allocVector(VECSXP, 2));
+        SET_VECTOR_ELT(_ans, 0, negated);
+        SET_VECTOR_ELT(_ans, 1, original);
+        SEXP _names = PROTECT(Rf_allocVector(STRSXP, 2));
+        SET_STRING_ELT(_names, 0, Rf_mkChar("negated"));
+        SET_STRING_ELT(_names, 1, Rf_mkChar("original"));
+        Rf_setAttrib(_ans, R_NamesSymbol, _names);
+        UNPROTECT(4);
+        return _ans;
+      }
+
+# a logical input can supply an optional closure argument
+
+    Code
+      fn
+    Output
+      function(flag) {
+          declare(type(flag = logical(1)))
+          flip <- function(value = NULL) {
+            if (is.null(value)) {
+              value <- FALSE
+            }
+            !value
+          }
+          flip((flag))
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(flag, out_) bind(c)
+        use iso_c_binding, only: c_int
+        implicit none
+      
+        ! manifest start
+        ! args
+        integer(c_int), intent(in) :: flag ! logical
+        integer(c_int), intent(out) :: out_ ! logical
+        ! manifest end
+      
+      
+      
+        call flip(flag, out_)
+      
+        contains
+          subroutine flip(value, res)
+            use iso_c_binding, only: c_int
+            implicit none
+      
+            integer(c_int), intent(in), optional :: value ! logical
+            integer(c_int), intent(out) :: res ! logical
+            integer(c_int) :: value__local_ ! logical
+      
+            if (present(value)) then
+              value__local_ = value
+            end if
+            if ((.not. present(value))) then
+              value__local_ = .false.
+            end if
+            res = (.not. (value__local_/=0))
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(const int* const flag__, int* const out___);
+      
+      SEXP fn_(SEXP _args) {
+        // flag
+        _args = CDR(_args);
+        SEXP flag = CAR(_args);
+        if (TYPEOF(flag) != LGLSXP) {
+          Rf_error("typeof(flag) must be 'logical', not '%s'", Rf_type2char(TYPEOF(flag)));
+        }
+        const int* const flag__ = LOGICAL(flag);
+        const R_xlen_t flag__len_ = Rf_xlength(flag);
+        
+        if (flag__len_ != 1)
+          Rf_error("length(flag) must be 1, not %0.f",
+                    (double)flag__len_);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(LGLSXP, out___len_));
+        int* out___ = LOGICAL(out_);
+        
+        fn(flag__, out___);
+        
+        UNPROTECT(1);
+        return out_;
+      }
+

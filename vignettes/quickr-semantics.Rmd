@@ -616,6 +616,11 @@ a logical vector returned by `sapply(x, positive)`. quickr generates separate
 Fortran procedures when the calls need different storage, and reuses the
 procedure for calls with the same definition.
 
+A closure can take a logical input or a logical expression. With
+`flip <- function(value) !value` and a logical input `x`, both `flip(x)`
+and `flip(!x)` work. The first call passes the input's integer storage
+directly. The second passes the computed logical value.
+
 Captured arrays and ordinary array arguments retain their stored dimensions
 when a closure shadows a dimension binding. A supplied optional array argument
 cannot have inherited dimensions shadowed by a closure formal or local;

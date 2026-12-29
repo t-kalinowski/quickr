@@ -74,3 +74,32 @@ test_that("anonymous procedures do not hide a user binding", {
 
   expect_quick_identical(fn, -2, -0.5)
 })
+
+test_that("logical bindings and logical expressions can share a closure", {
+  fn <- function(x) {
+    declare(type(x = logical(NA)))
+    flip <- function(value) !value
+    negated <- flip(x)
+    original <- flip(!x)
+    list(negated = negated, original = original)
+  }
+
+  expect_quick_identical(fn, c(TRUE, FALSE, FALSE), logical())
+  expect_translation_snapshots(fn)
+})
+
+test_that("a logical input can supply an optional closure argument", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)))
+    flip <- function(value = NULL) {
+      if (is.null(value)) {
+        value <- FALSE
+      }
+      !value
+    }
+    flip((flag))
+  }
+
+  expect_quick_identical(fn, TRUE, FALSE)
+  expect_translation_snapshots(fn)
+})
