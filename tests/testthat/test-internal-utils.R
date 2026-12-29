@@ -131,28 +131,11 @@ test_that("iterable helpers cover edge cases", {
     "unsupported iterable"
   )
 
-  expect_false(quickr:::iterable_is_singleton_one(1L, scope))
-  expect_false(quickr:::iterable_is_singleton_one(quote(foo(1L)), scope))
-  expect_false(quickr:::iterable_is_singleton_one(quote(seq(1L)), scope))
-  expect_false(
-    quickr:::iterable_is_singleton_one(quote(seq_along(x)), scope)
-  )
-
   scope2 <- quickr:::new_scope(function() NULL)
   expect_error(
     quickr:::r2f_for_iterable(quote(x), scope2),
     "unsupported iterable in for\\(\\)"
   )
-})
-
-test_that("iterable_is_singleton_one handles unknown iterable kinds", {
-  scope <- new.env(parent = emptyenv())
-  local_mocked_bindings(
-    seq_like_parse = function(...) list(kind = "bogus"),
-    .package = "quickr"
-  )
-
-  expect_false(quickr:::iterable_is_singleton_one(quote(seq_len(1L)), scope))
 })
 
 test_that("quickr_r_cmd adds .exe extension on Windows when needed", {

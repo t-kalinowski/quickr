@@ -283,9 +283,6 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
 
   # Index iteration: `for (i in 1:n) { ... }`
   loop_var <- Variable(mode = "integer", name = var_name)
-  if (iterable_is_singleton_one(iterable_unwrapped, scope)) {
-    loop_var@loop_is_singleton <- TRUE
-  }
   scope[[var]] <- loop_var
 
   iterable <- r2f_for_iterable(iterable, scope, ..., hoist = hoist)

@@ -48,7 +48,7 @@ flatten_to_vector <- function(x, scope, hoist) {
 }
 
 # Compute the length expression for a Variable value.
-# Used by: r2f-sequences.R, r2f-control-flow.R
+# Used by: seq_like_r2f(), compile_sapply_assignment()
 value_length_expr <- function(value) {
   stopifnot(inherits(value, Variable))
   if (passes_as_scalar(value)) {
@@ -140,7 +140,7 @@ emit_seq_step_runtime_checks <- function(from, to, by, hoist, scope) {
 }
 
 # Parse a seq-like call into its components.
-# Used by: r2f-sequences.R, r2f-control-flow.R
+# Used by: seq_like_r2f()
 seq_like_parse <- function(name, args, scope) {
   stopifnot(is_string(name))
   switch(
@@ -208,7 +208,7 @@ seq_like_parse <- function(name, args, scope) {
 }
 
 # Translate a seq-like call to Fortran.
-# Used by: r2f-sequences.R, r2f-control-flow.R
+# Used by: r2f-sequences.R, r2f_for_iterable()
 seq_like_r2f <- function(
   name,
   args,
@@ -478,47 +478,6 @@ r2f_unwrap_for_iterable <- function(iterable) {
   }
 
   list(iterable = iterable, reversed = reversed)
-}
-
-# Check if an iterable is a singleton sequence of 1.
-# Used by: r2f-control-flow.R
-iterable_is_singleton_one <- function(iterable, scope) {
-  is_one <- function(x) {
-    is_wholenumber(x) && identical(as.integer(x), 1L)
-  }
-
-  if (!is.call(iterable) || !is.symbol(iterable[[1L]])) {
-    return(FALSE)
-  }
-
-  name <- as.character(iterable[[1L]])
-  if (!name %in% c(":", "seq", "seq_len", "seq_along")) {
-    return(FALSE)
-  }
-
-  args <- as.list(iterable)[-1L]
-  info <- tryCatch(seq_like_parse(name, args, scope), error = function(e) NULL)
-  if (is.null(info)) {
-    return(FALSE)
-  }
-
-  switch(
-    info$kind,
-    seq_len = is_one(info$n),
-    seq_along = {
-      arg <- info$arg
-      if (is.symbol(arg)) {
-        var <- get0(as.character(arg), scope)
-        if (inherits(var, Variable) && passes_as_scalar(var)) {
-          return(TRUE)
-        }
-      }
-      FALSE
-    },
-    `:` = is_one(info$from) && is_one(info$to),
-    seq = is_one(info$from) && is_one(info$to),
-    FALSE
-  )
 }
 
 # Translate a for-loop iterable to Fortran.

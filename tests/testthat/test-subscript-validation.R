@@ -40,6 +40,16 @@ test_that("negative and zero subscripts are rejected at compile time", {
   expect_error(quick(fnm), "negative subscripts|subscripts must be positive")
 })
 
+test_that("a literal subscript cannot exceed a local scalar's length", {
+  for (index in alist((2L), seq(2L, 2L), rep.int(2L, 1L))) {
+    fn <- eval(bquote(function() {
+      x <- 4
+      x[.(index)]
+    }))
+    expect_error(quick(fn), "subscript exceeds")
+  }
+})
+
 test_that("replacement requires a named target and scalar or vector indices", {
   nested <- function(x) {
     declare(type(x = double(3)))

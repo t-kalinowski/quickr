@@ -542,6 +542,13 @@ that behavior:
 
 Validate dynamic indices and mask shapes before entering compiled code.
 
+For a length-one value, a valid scalar integer index can only select
+the first element. Both `x[(1L)]` and `x[i] <- v` use the scalar storage
+directly. Calls in the index still run. When the extent is known, quickr
+also checks the literal start of `seq()` and a literal index in
+`rep.int()` with a positive literal count. For example, `x[seq(2L, 2L)]`
+is a compile-time error for `x = double(1)`.
+
 In `x[i, j]`, quickr reads `x`, then `i`, then `j`. This includes the
 bounds of ranges such as `i:k`. In `x[rep.int(i, times)]`, quickr reads
 the scalar index `i` once before evaluating `times`. Parentheses preserve

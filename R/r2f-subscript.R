@@ -43,7 +43,7 @@ lower_subscript_args <- function(
         var <- h$read_variable(as.character(base), target_scope)
         Fortran(var@name, var)
       }
-      check_subscript_exprs(value@value, idx_args)
+      check_subscript_exprs(value@value, idx_args, scope)
     } else if (is_missing(idxs[[i]])) {
       value <- Fortran(":")
     } else {
@@ -89,25 +89,14 @@ logical_subscript_positions <- function(mask, scope) {
   Fortran(glue("pack({indices}, {mask})"), Variable("integer", NA))
 }
 
-# Indexing a scalar (rank-1 length-1) with `[1]` (or the singleton loop
-# index) is valid in R, but Fortran scalars cannot be subscripted;
-# callers treat it as a no-op.
+# A valid scalar integer index into a length-one value can only select
+# its one element. Index effects and static checks have already run.
+# Dynamic indices have the same in-bounds precondition as for arrays.
 subscript_is_scalar_noop <- function(base_value, idxs) {
-  if (
-    passes_as_scalar(base_value) &&
-      length(idxs) == 1 &&
-      idxs[[1]]@value@mode == "integer" &&
-      passes_as_scalar(idxs[[1]]@value)
-  ) {
-    idx_r <- attr(idxs[[1]], "r", exact = TRUE)
-    if (identical(idx_r, 1L) || identical(idx_r, 1)) {
-      return(TRUE)
-    }
-    if (isTRUE(idxs[[1]]@value@loop_is_singleton)) {
-      return(TRUE)
-    }
-  }
-  FALSE
+  passes_as_scalar(base_value) &&
+    length(idxs) == 1L &&
+    idxs[[1L]]@value@mode == "integer" &&
+    passes_as_scalar(idxs[[1L]]@value)
 }
 
 # --- Handlers ---
@@ -369,12 +358,34 @@ check_subscript_expr <- function(e, extent = NULL) {
 
 # Validate every non-missing subscript in `idx_args` against `base_var`'s
 # statically known extents. Both reads and writes use this check.
-check_subscript_exprs <- function(base_var, idx_args) {
+check_subscript_exprs <- function(base_var, idx_args, scope) {
   extents <- subscript_axis_extents(base_var, length(idx_args))
   for (i in seq_along(idx_args)) {
-    if (!is_missing(idx_args[[i]])) {
-      check_subscript_expr(idx_args[[i]], extent = extents[[i]])
+    if (is_missing(idx_args[[i]])) {
+      next
     }
+    index <- unwrap_parens(idx_args[[i]])
+    # A sequence includes its start even when the step skips the end.
+    # A repeated index occurs only when the count is positive.
+    if (is_call(index, "seq") || is_call(index, "rep.int")) {
+      if (!is.null(resolve_local_closure(index[[1L]], scope))) {
+        next
+      }
+      if (is_call(index, "seq")) {
+        index <- unwrap_parens(match.call(seq.default, index)$from)
+      } else {
+        args <- match.call(rep.int, index)
+        times <- unwrap_parens(args$times)
+        if (!is_scalar_integerish(times) || times <= 0L) {
+          next
+        }
+        index <- unwrap_parens(args$x)
+      }
+      if (!is.numeric(index)) {
+        next
+      }
+    }
+    check_subscript_expr(index, extent = extents[[i]])
   }
   invisible(NULL)
 }
@@ -384,6 +395,9 @@ check_subscript_exprs <- function(base_var, idx_args) {
 # is the product of the dims when all of them are known.
 # Used by: check_subscript_exprs()
 subscript_axis_extents <- function(var, n_idx) {
+  if (n_idx == 1L && var@rank == 0L) {
+    return(list(1L))
+  }
   dims <- var@dims
   if (n_idx == length(dims)) {
     return(lapply(dims, function(d) {
