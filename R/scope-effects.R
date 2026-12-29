@@ -12,6 +12,14 @@ has_binding <- function(bindings, binding) {
   any(vapply(bindings, identical, logical(1L), binding))
 }
 
+bindings_overlap <- function(reads, writes) {
+  any(vapply(
+    reads,
+    function(binding) has_binding(writes, binding),
+    logical(1L)
+  ))
+}
+
 # A procedure summarizes its own writes, including called procedures.
 # Keep repeated writes until the procedure is complete so a loop can see a
 # second write to the same binding. Binding identity includes the R scope.
@@ -21,6 +29,18 @@ scope_record_host_writes <- function(scope, writes) {
     state$host_writes <- c(state$host_writes, writes)
   }
   invisible()
+}
+
+# Nested consumers need the same write history. Observe the suffix produced
+# by this translation without consuming it or dropping a repeated write.
+scope_capture_writes <- function(scope, expr) {
+  state <- scope_state(scope)
+  before <- length(state$host_writes)
+  value <- force(expr)
+  list(
+    value = value,
+    writes = utils::tail(state$host_writes, length(state$host_writes) - before)
+  )
 }
 
 # The same R closure can require different native argument or result types.

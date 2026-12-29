@@ -637,6 +637,13 @@ cannot have inherited dimensions shadowed by a closure formal or local;
 quickr reports a compile-time error because its local copy is allocated before
 the closure body runs. Use distinct names for those dimension bindings.
 
+### Operand evaluation
+
+Arithmetic, comparison, elementwise logical operators, `c()`, `cbind()`,
+`rbind()` and `%*%` use the value of each operand before later operands
+can change its inputs. For example, if `x` starts at 2 and `change()` sets
+`x` to 5 and returns 1, `x + change()` is 3. A subsequent read of `x` sees 5.
+
 ### `ifelse()` {#ifelse}
 
 Selected values are captured before later operands can change the selector or

@@ -54,6 +54,8 @@ new_hoist <- function(
     h <- new.env(parent = emptyenv())
     h$defer_errors <- defer_errors
     h$has_runtime_guard <- FALSE
+    h$pending_reads <- list()
+    h$pending_rng <- FALSE
     h$declare_tmp <- declare_tmp
     h$allocation_guard_at_point <- allocation_guard_at_point
 
@@ -61,9 +63,10 @@ new_hoist <- function(
     # emitting its read. A branch block still belongs to that procedure.
     h$read_variable <- function(name, lookup) {
       var <- scope_read_variable(name, lookup)
-      if (scope_is_closure(procedure) && inherits(var, Variable)) {
+      if (inherits(var, Variable)) {
         binding <- scope_variable_binding(name, lookup)
         if (identical(binding$scope, scope_root(procedure))) {
+          h$pending_reads <- c(h$pending_reads, list(binding))
           scope_record_host_reads(procedure, list(binding))
         }
       }
@@ -190,35 +193,6 @@ hoist_domain_operand <- function(x, hoist) {
   x
 }
 
-# Replay statements captured while lowering one operand before the next
-# operand is lowered. runif() is the only effectful expression that remains
-# inline; materialize it so its RNG effect also happens at this point.
-finish_captured_operand <- function(operand, captured_hoist, hoist) {
-  stopifnot(
-    inherits(operand, Fortran),
-    inherits(captured_hoist, "environment"),
-    inherits(hoist, "environment")
-  )
-
-  if (
-    inherits(operand@value, Variable) &&
-      grepl("unif_rand()", as.character(operand), fixed = TRUE)
-  ) {
-    tmp <- hoist$declare_tmp(
-      mode = operand@value@mode,
-      dims = operand@value@dims,
-      logical_as_int = logical_as_int(operand@value) &&
-        !isTRUE(operand@logical_booleanized)
-    )
-    captured_hoist$replay_into(hoist, glue("{tmp@name} = {operand}"))
-    return(Fortran(tmp@name, tmp))
-  }
-  if (!captured_hoist$is_empty()) {
-    captured_hoist$replay_into(hoist)
-  }
-  operand
-}
-
 preserve_captured_errors <- function(expr, captured_hoist, hoist) {
   tryCatch(
     expr,
@@ -233,34 +207,90 @@ preserve_captured_errors <- function(expr, captured_hoist, hoist) {
   )
 }
 
-# Known limitation: an earlier operand is not copied before a later local
-# closure mutates its host bindings. General operand snapshots, including
-# runif() bounds and reduction arguments, are deferred. Assignment-valued
-# operands are also unsupported: assignment handlers emit statements.
-lower_r2f_operand_in_order <- function(
-  arg,
+# Unlike hoist_unless_name(), this must also copy a bare variable.
+save_operand <- function(value, hoist) {
+  saved <- materialize_via_hoist(
+    value,
+    mode = value@value@mode,
+    dims = value@value@dims,
+    hoist = hoist,
+    logical_as_int = logical_as_int(value@value) && !value@logical_booleanized
+  )
+  saved@value@input_shape <- value@value@input_shape
+  saved
+}
+
+# Each lowering returns a value and may carry handler-specific information
+# such as a BLAS transpose flag. Its statements are ready to run, but its
+# expression can still depend on the current contents of a binding.
+lower_ordered <- function(args, scope, hoist, lower, guard_error = NULL) {
+  results <- pending <- vector("list", length(args))
+  names(results) <- names(args)
+  for (i in seq_along(args)) {
+    h <- hoist$capture()
+    operand <- scope_capture_writes(
+      scope,
+      preserve_captured_errors(lower(args[[i]], h), h, hoist)
+    )
+    # A rejected promise must never run the guard that made it ineligible.
+    if (!is.null(guard_error) && h$has_runtime_guard) {
+      stop(guard_error, call. = FALSE)
+    }
+
+    # Preserve an earlier value before replaying the first conflicting
+    # write, even when that write occurs inside a nested call.
+    if (length(operand$writes)) {
+      for (j in seq_len(i - 1L)) {
+        if (bindings_overlap(pending[[j]], operand$writes)) {
+          results[[j]]$value <- save_operand(results[[j]]$value, hoist)
+          pending[[j]] <- list()
+        }
+      }
+    }
+
+    if (!h$is_empty()) {
+      h$replay_into(hoist)
+    }
+    results[[i]] <- operand$value
+    value <- results[[i]]$value
+    if (is.null(value@value) || value@value@is_temporary) {
+      next
+    }
+    if (h$pending_rng) {
+      results[[i]]$value <- save_operand(value, hoist)
+    } else {
+      pending[[i]] <- h$pending_reads
+    }
+  }
+  # Only reads still needed by the combined expression can conflict with
+  # later work in its parent. Reads used to compute a temporary are done.
+  hoist$pending_reads <- c(
+    hoist$pending_reads,
+    unlist(pending, recursive = FALSE, use.names = FALSE)
+  )
+  results
+}
+
+lower_operands_in_order <- function(
+  args,
   scope,
   ...,
   hoist,
-  reject_runtime_guard = FALSE,
-  runtime_guard_message = NULL
+  guard_error = NULL
 ) {
-  stopifnot(
-    is_bool(reject_runtime_guard),
-    !reject_runtime_guard || is_string(runtime_guard_message)
-  )
-  if (is.symbol(arg) || is_scalar_atomic(arg)) {
-    return(r2f(arg, scope, ..., hoist = hoist))
+  if (!any(map_lgl(args, is.call))) {
+    return(lapply(args, r2f, scope, ..., hoist = hoist))
   }
+  results <- lower_ordered(
+    args,
+    scope,
+    hoist,
+    function(arg, h) list(value = r2f(arg, scope, ..., hoist = h)),
+    guard_error = guard_error
+  )
+  lapply(results, `[[`, "value")
+}
 
-  captured_hoist <- hoist$capture()
-  operand <- preserve_captured_errors(
-    r2f(arg, scope, ..., hoist = captured_hoist),
-    captured_hoist,
-    hoist
-  )
-  if (reject_runtime_guard && captured_hoist$has_runtime_guard) {
-    stop(runtime_guard_message, call. = FALSE)
-  }
-  finish_captured_operand(operand, captured_hoist, hoist)
+lower_r2f_operand_in_order <- function(arg, scope, ...) {
+  lower_operands_in_order(list(arg), scope, ...)[[1L]]
 }

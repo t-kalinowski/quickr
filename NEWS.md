@@ -1,5 +1,10 @@
 # quickr (development version)
 
+- Arithmetic, comparisons, `c()` and matrix multiplication now preserve
+  earlier operands when a later call changes a captured variable. If
+  `change()` sets `x` to 5 and returns 1, `x + change()` with `x = 2`
+  now returns 3 instead of 6.
+
 - A local call or `sapply()` callback can now read the old value of its
   destination through a helper. For example, reversing `x` with
   `x <- sapply(seq_along(x), function(i) backwards(i))` no longer overwrites

@@ -127,17 +127,6 @@ promote_arith_pair <- function(left, right, context = "arithmetic") {
   list(left = left, right = right)
 }
 
-# Lower operands into isolated hoists and materialize call expressions into
-# the parent hoist before lowering the next operand. Nested lowering can emit
-# guards that return from the generated procedure, so sharing one hoist and
-# materializing only after every operand has been lowered can reverse R's
-# left-to-right evaluation order.
-# Used by: r2f-conditionals.R, r2f-constructors.R, lower_elementwise_operands()
-lower_operands_in_order <- function(args, scope, ..., hoist) {
-  stopifnot(!is.null(hoist))
-  lapply(args, lower_r2f_operand_in_order, scope, ..., hoist = hoist)
-}
-
 # Recognize only scalar fills whose arguments cannot have side effects.
 # Only a bare matrix variable can be the opposite operand. Calls and computed
 # dimensions keep matrix()'s normal materialization path. Extending this

@@ -1,32 +1,15 @@
 # Matrix-specific r2f handlers and wiring
 
-lower_transposed_operand_in_order <- function(arg, scope, ..., hoist) {
-  captured_hoist <- hoist$capture()
-  info <- preserve_captured_errors(
-    unwrap_transpose_arg(arg, scope, ..., hoist = captured_hoist),
-    captured_hoist,
-    hoist
-  )
-  info$value <- finish_captured_operand(info$value, captured_hoist, hoist)
-  info
-}
-
 # %*% handler with optional destination hint
 register_r2f_handler(
   "%*%",
   function(args, scope, ..., hoist = NULL, dest = NULL) {
     stopifnot(length(args) == 2L)
-    left_info <- lower_transposed_operand_in_order(
-      args[[1L]],
+    .[left_info, right_info] <- lower_ordered(
+      args,
       scope,
-      ...,
-      hoist = hoist
-    )
-    right_info <- lower_transposed_operand_in_order(
-      args[[2L]],
-      scope,
-      ...,
-      hoist = hoist
+      hoist,
+      function(arg, h) unwrap_transpose_arg(arg, scope, ..., hoist = h)
     )
     left <- left_info$value
     right <- right_info$value
