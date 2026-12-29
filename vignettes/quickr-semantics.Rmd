@@ -685,6 +685,10 @@ defaults retain their existing conservative set of pure operators.
 Calls with effectful expressions such as `pair(runif(1), 2)`, expressions
 that need runtime guards, or unproven domains such as `ignore(sqrt(x))`
 are compile errors, even if the closure does not use that argument.
+For example, `ignore(sum(1, a + b))` is accepted when `a` and `b` share
+a declared length `n`. With independent lengths `n` and `m`, the addition
+needs a runtime check and quickr rejects the call.
+
 A compound argument also cannot read a captured binding that the callee
 may modify before forcing it. A shadowing formal is allowed when its supplied
 value is independent of that binding; passing the modified binding through

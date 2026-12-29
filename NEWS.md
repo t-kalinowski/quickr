@@ -1,5 +1,9 @@
 # quickr (development version)
 
+- Local closure arguments involving multi-argument `sum()` or `prod()` now
+  fail at compilation when an operand needs a runtime shape check. This
+  prevents the check from running when R would leave the argument unused.
+
 - `declare(parallel())` and `declare(omp())` reject recognizable updates to
   shared scalar accumulators, and local closure calls that write captured
   scalars. Use serial loops for these updates; explicit parallel reductions
