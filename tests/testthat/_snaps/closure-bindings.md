@@ -1212,3 +1212,164 @@
         return _ans;
       }
 
+# callback input storage uses the captured array's entry size
+
+    Code
+      fn
+    Output
+      function(x, flag) {
+          declare(type(x = double(n)), type(flag = logical(1)))
+          edit <- function() {
+            if (flag) {
+              x <- sapply(x, function(a) a + 1)
+            }
+            x[1L] <<- 8
+            x
+          }
+          y <- edit()
+          list(x, y)
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, flag, y, x__len_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_double, c_int, c_null_char, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! sizes
+        integer(c_ptrdiff_t), intent(in), value :: x__len_
+      
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
+        ! args
+        real(c_double), intent(in out) :: x(x__len_)
+        integer(c_int), intent(in) :: flag ! logical
+        real(c_double), intent(out) :: y(x__len_)
+      
+        ! targets
+        target :: x
+        ! manifest end
+      
+      
+      
+        call edit(y)
+        if (quickr_err_msg(1) /= c_null_char) return
+      
+        contains
+          subroutine closure1_(a, res)
+            use iso_c_binding, only: c_double
+            implicit none
+      
+            real(c_double), intent(in) :: a
+            real(c_double), intent(out) :: res
+      
+      
+            res = (a + 1.0_c_double)
+          end subroutine
+          subroutine edit(res)
+            use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+            implicit none
+      
+            real(c_double), intent(out) :: res(:)
+            real(c_double), pointer, contiguous :: x__local_(:)
+            real(c_double), target :: x__copy_(size(x, 1, kind=c_ptrdiff_t))
+            real(c_double) :: ctmp1_(size(x, 1, kind=c_ptrdiff_t))
+            integer(c_int) :: ctmp2_
+      
+            x__local_ => x
+            if ((flag/=0)) then
+              if (.not. associated(x__local_, x__copy_)) then
+                x__copy_ = x__local_
+                x__local_ => x__copy_
+              end if
+              ctmp1_ = x__local_
+              do ctmp2_ = 1_c_int, size(ctmp1_)
+                call closure1_(ctmp1_(ctmp2_), x__local_(ctmp2_))
+      
+              end do
+            end if
+            x(1_c_int) = 8.0_c_double
+            if (size(x__local_, 1, kind=c_ptrdiff_t) /= size(res, 1, kind=c_ptrdiff_t)) then
+              call quickr_set_error_msg("closure result shape does not match output shape")
+              return
+            end if
+            res = x__local_
+          end subroutine
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        double* const x__,
+        const int* const flag__,
+        double* const y__,
+        const R_xlen_t x__len_,
+        char* quickr_err_msg);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        x = Rf_duplicate(x);
+        SETCAR(_args, x);
+        double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        // flag
+        _args = CDR(_args);
+        SEXP flag = CAR(_args);
+        if (TYPEOF(flag) != LGLSXP) {
+          Rf_error("typeof(flag) must be 'logical', not '%s'", Rf_type2char(TYPEOF(flag)));
+        }
+        const int* const flag__ = LOGICAL(flag);
+        const R_xlen_t flag__len_ = Rf_xlength(flag);
+        
+        if (flag__len_ != 1)
+          Rf_error("length(flag) must be 1, not %0.f",
+                    (double)flag__len_);
+        const R_xlen_t y__len_ = x__len_;
+        SEXP y = PROTECT(Rf_allocVector(REALSXP, y__len_));
+        double* y__ = REAL(y);
+        
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
+        fn(
+          x__,
+          flag__,
+          y__,
+          x__len_,
+          quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
+        
+        SEXP _ans = PROTECT(Rf_allocVector(VECSXP, 2));
+        SET_VECTOR_ELT(_ans, 0, x);
+        SET_VECTOR_ELT(_ans, 1, y);
+        UNPROTECT(2);
+        return _ans;
+      }
+

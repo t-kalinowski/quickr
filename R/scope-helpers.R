@@ -83,6 +83,11 @@ scope_procedure_vars <- function(scope) {
 # copy gets its own size inquiry, even if its source later changes shape.
 storage_dimension_view <- function(var) {
   stopifnot(inherits(var, Variable), !is.null(var@name))
+  # A conditional local and its backing array have the host's entry size.
+  # Specification expressions run before its pointer has been associated.
+  if (!is.null(var@capture_storage)) {
+    return(var)
+  }
   var@dims <- lapply(seq_along(var@dims), function(axis) {
     dim <- var@dims[[axis]]
     if (

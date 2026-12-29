@@ -287,3 +287,20 @@ test_that("a loop counter shadows a changing host only on the taken path", {
   expect_translation_snapshots(fn)
   expect_quick_identical(fn, list(10L, TRUE), list(10L, FALSE))
 })
+
+test_that("callback input storage uses the captured array's entry size", {
+  fn <- function(x, flag) {
+    declare(type(x = double(n)), type(flag = logical(1)))
+    edit <- function() {
+      if (flag) {
+        x <- sapply(x, function(a) a + 1)
+      }
+      x[1L] <<- 8
+      x
+    }
+    y <- edit()
+    list(x, y)
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, list(c(1, 2, 3), TRUE), list(c(1, 2, 3), FALSE))
+})
