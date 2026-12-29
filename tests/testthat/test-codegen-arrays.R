@@ -83,6 +83,42 @@ test_that("codegen: input shape proofs remove elementwise error machinery", {
   )
 })
 
+test_that("codegen: matching slices need no length check across different inputs", {
+  fn <- function(x, y, lo, hi) {
+    declare(
+      type(x = double(NA)),
+      type(y = double(NA)),
+      type(lo = integer(1)),
+      type(hi = integer(1))
+    )
+    sum((x[lo:hi] - 2 * y[lo:hi])^2)
+  }
+  expect_translation_snapshots(fn)
+  x <- as.double(1:6)
+  y <- c(1, 3, 5, 7)
+  expect_quick_identical(
+    fn,
+    list(x, y, 1L, 4L),
+    list(x, y, 4L, 2L),
+    list(x, y, 2L, 2L)
+  )
+})
+
+test_that("codegen: matching row slices still check independent column counts", {
+  fn <- function(x, y, n) {
+    declare(
+      type(x = double(NA, NA)),
+      type(y = double(NA, NA)),
+      type(n = integer(1))
+    )
+    sum(x[seq_len(n), ] - y[seq_len(n), ])
+  }
+  expect_translation_snapshots(fn)
+  x <- matrix(as.double(1:6), 3, 2)
+  expect_quick_identical(fn, list(x, matrix(1, 4, 2), 2L))
+  expect_error(quick(fn)(x, matrix(1, 4, 3), 2L), "matching dimensions")
+})
+
 test_that("codegen: independent matrix shapes retain equality guards", {
   fn <- function(x, y) {
     declare(type(x = double(NA, NA)), type(y = double(NA, NA)))

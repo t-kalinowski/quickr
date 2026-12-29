@@ -243,24 +243,20 @@ r2f_handlers[["["]] <- function(
     )
   })
 
-  dims <- drop_nulls(lapply(idxs, function(idx) {
-    if (drop && passes_as_scalar(idx@value)) {
-      return(NULL)
-    }
-
-    idx@value@dims[[1]]
-  }))
+  kept_axes <- which(
+    !map_lgl(idxs, function(idx) drop && passes_as_scalar(idx@value))
+  )
+  kept <- idxs[kept_axes]
+  dims <- lapply(kept, function(idx) idx@value@dims[[1L]])
   outval <- Variable(var@value@mode, dims)
+  if (length(kept)) {
+    # The translated section includes the stride and distinguishes
+    # separate calls in the bounds by their result temporaries.
+    outval@sections <- lapply(kept, function(idx) {
+      if (!is.null(idx@section)) as.character(idx)
+    })
+  }
   if (!is.null(var@value@input_shape)) {
-    kept_axes <- which(
-      !vapply(
-        idxs,
-        function(idx) {
-          drop && passes_as_scalar(idx@value)
-        },
-        logical(1L)
-      )
-    )
     outval@input_shape <- lapply(kept_axes, function(axis) {
       if (is_missing(idx_args[[axis]])) var@value@input_shape[[axis]] else NULL
     })
