@@ -610,6 +610,10 @@ runtime rebinding of function names, and mutation-sensitive argument/default
 evaluation are not fully implemented. Prefer distinct local names, simple
 captures, and arguments that do not depend on state changed by the callee.
 
+Inside a local closure, `v <- inc(v)` reads the current value of `v` and
+binds the result locally, just like `v <- (inc(v))`. This also applies to
+`v <- sapply(v, f)` when `v` is a closure argument.
+
 A local closure can be used in different result positions. For example,
 `positive <- function(x) x > 0` can supply both a local logical value and
 a logical vector returned by `sapply(x, positive)`. quickr generates separate

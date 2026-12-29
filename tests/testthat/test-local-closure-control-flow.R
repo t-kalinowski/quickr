@@ -1,5 +1,32 @@
 skip_on_cran()
 
+test_that("assigning a call result shadows the closure formal it reads", {
+  fn <- function(x) {
+    declare(type(x = double(1)))
+    inc <- function(n) n + 1
+    wrap <- function(v) {
+      v <- inc(v)
+      v
+    }
+    wrap(x)
+  }
+  expect_quick_identical(fn, 2, -1)
+  expect_translation_snapshots(fn)
+})
+
+test_that("sapply can bind a local result over a closure formal", {
+  fn <- function(x) {
+    declare(type(x = double(3)))
+    wrap <- function(values) {
+      values <- sapply(values, function(v) v + 1)
+      values
+    }
+    wrap(x)
+  }
+  expect_quick_identical(fn, c(2, 4, 6))
+  expect_translation_snapshots(fn)
+})
+
 test_that("local closures support if/else control flow in sapply()", {
   fn <- function(x, thresh) {
     declare(type(x = double(NA)), type(thresh = double(1)))

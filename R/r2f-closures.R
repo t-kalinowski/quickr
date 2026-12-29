@@ -160,21 +160,13 @@ compile_closure_call <- function(
 }
 
 compile_closure_call_assignment <- function(
-  target_name,
+  target,
   call_expr,
   closure_obj,
   scope,
   ...,
   hoist
 ) {
-  target_var <- get0(target_name, scope)
-  target_exists <- inherits(target_var, Variable)
-  target_fortran_name <- if (target_exists) {
-    target_var@name
-  } else {
-    assignment_fortran_name(target_name, scope)
-  }
-
   if (
     is.null(last(closure_statements(closure_obj@fun))) && !hoist$defer_errors
   ) {
@@ -188,61 +180,37 @@ compile_closure_call_assignment <- function(
     hoist = hoist
   )
 
-  res_var <- if (target_exists) {
-    out <- Variable(
-      mode = target_var@mode,
-      dims = target_var@dims,
-      name = target_fortran_name,
-      r_name = target_name
-    )
-    if (logical_as_int(target_var)) {
-      out@logical_as_int <- TRUE
-    }
-    out
-  } else {
-    Variable(is_return = target_name %in% scope_state(scope)$return_names)
-  }
-
   proc <- compile_direct_closure(
     closure_obj,
     call_info,
     scope,
     hoist,
-    res_var,
+    assignment_result(target),
     require_value = TRUE
   )
-  if (!target_exists) {
-    inferred_res_var <- proc$res_var
-    target_var <- Variable(
-      mode = inferred_res_var@mode,
-      dims = inferred_res_var@dims,
-      name = target_fortran_name,
-      r_name = target_name,
-      logical_as_int = logical_as_int(inferred_res_var)
-    )
-    scope[[target_name]] <- target_var
+  arg_reads_target <- FALSE
+  if (is.null(target@mode)) {
+    target@mode <- proc$res_var@mode
+    target@dims <- proc$res_var@dims
+    target@logical_as_int <- proc$res_var@logical_as_int
+  } else {
+    arg_reads_target <- any(map_lgl(call_info$args_expr, function(e) {
+      target@r_name %in% all.vars(e, functions = FALSE)
+    }))
   }
 
-  arg_reads_target <- any(map_lgl(call_info$args_expr, function(e) {
-    any(all.vars(e, functions = FALSE) == target_name)
-  }))
-
-  res_target <- target_fortran_name
+  res_target <- target@name
   post <- ""
   if (arg_reads_target) {
     tmp <- hoist$declare_tmp(
-      mode = target_var@mode,
-      dims = target_var@dims,
-      logical_as_int = logical_as_int(target_var)
+      mode = target@mode,
+      dims = target@dims,
+      logical_as_int = logical_as_int(target)
     )
     res_target <- tmp@name
-    post <- glue("{target_fortran_name} = {res_target}")
+    post <- glue("{target@name} = {res_target}")
   }
 
-  if (target_exists) {
-    target_var@modified <- TRUE
-    scope[[target_name]] <- target_var
-  }
-
-  Fortran(emit_closure_call(proc, call_info, scope, hoist, res_target, post))
+  code <- emit_closure_call(proc, call_info, scope, hoist, res_target, post)
+  finish_assignment(target, code, scope)
 }

@@ -518,9 +518,9 @@
       
             real(c_double), intent(in) :: values(:)
             real(c_double), intent(out) :: res(:)
-            real(c_double) :: out(size(values, 1, kind=c_ptrdiff_t))
             real(c_double) :: ctmp1_(size(values, 1, kind=c_ptrdiff_t))
             integer(c_int) :: ctmp2_
+            real(c_double) :: out(size(values, 1, kind=c_ptrdiff_t))
       
             ctmp1_ = values
             do ctmp2_ = 1_c_int, size(ctmp1_)
@@ -659,8 +659,8 @@
       
             real(c_double), intent(in) :: x(:)
             real(c_double), intent(out) :: res(:)
-            real(c_double) :: out(size(x, 1, kind=c_ptrdiff_t))
             integer(c_int) :: ctmp1_
+            real(c_double) :: out(size(x, 1, kind=c_ptrdiff_t))
       
             do ctmp1_ = 1_c_int, size(x)
               call step(x(ctmp1_), out(ctmp1_))

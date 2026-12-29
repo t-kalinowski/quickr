@@ -1447,8 +1447,8 @@
         real(c_double), intent(out) :: out_
       
         ! locals
-        integer(c_int) :: values(2)
         integer(c_int) :: tmp1_
+        integer(c_int) :: values(2)
         real(c_double) :: draw
         ! manifest end
       

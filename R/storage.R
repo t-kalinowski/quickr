@@ -122,12 +122,9 @@ block_tmp_allocation_lines <- function(vars, scope) {
 
 # Ordinary assignments, including scalar fills, rely on storage supplied
 # by the prologue. Track them independently of the order of BLAS writes.
-record_ordinary_assignment <- function(name, scope) {
+record_ordinary_assignment <- function(var, scope) {
   state <- scope_state(scope)
-  var <- get0(name, scope, inherits = FALSE)
-  if (
-    state$kind == "subroutine" && inherits(var, Variable) && !var@is_external
-  ) {
+  if (state$kind == "subroutine" && !var@is_external) {
     state$ordinary_writes <- union(state$ordinary_writes, tolower(var@name))
   }
   invisible()
