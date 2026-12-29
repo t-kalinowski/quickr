@@ -83,7 +83,7 @@ compile_sapply_assignment <- function(
     if (is.null(iterable_val@value) || is.null(iterable_val@value@mode)) {
       stop("sapply() iterable must have a value")
     }
-    iterable_value <- iterable_val@value
+    iterable_value <- iterable_storage_view(iterable_val@value)
 
     iterable_len_expr <- value_length_expr(iterable_value)
 
@@ -154,7 +154,10 @@ compile_sapply_assignment <- function(
     scope,
     hoist,
     proc,
-    result_dims = c(proc$result_dims, list(iterable_len_expr))
+    result_dims = c(
+      closure_result_dims(proc$result_dims, NULL, scope),
+      list(iterable_len_expr)
+    )
   )
   out_target <- out$name
 

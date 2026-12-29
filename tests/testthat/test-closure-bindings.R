@@ -789,6 +789,22 @@ test_that("each writer can initialize a local whose first assignment was skipped
   expect_quick_identical(fn, FALSE, TRUE)
 })
 
+test_that("calls can supply the first shape of a declared local", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)), type(y = double(NA)), type(z = double(NA)))
+    pair <- function() c(10, 20)
+    if (flag) {
+      y <- z <- c(1, 2, 3)
+    }
+    y <- pair()
+    z <- sapply(y, function(v) v + 1)
+    indexed <- sapply(seq_along(y), function(i) y[i] + 1)
+    c(sum(y), sum(z), sum(indexed))
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, FALSE, TRUE)
+})
+
 test_that("a named call result keeps its size after a capture changes", {
   fn <- function(flag) {
     declare(type(flag = logical(1)), type(x = double(NA)))

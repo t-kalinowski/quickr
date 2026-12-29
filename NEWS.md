@@ -7,6 +7,8 @@
   Constructors such as `double(length(x))` use the length of that local
   even if the enclosing array later changes size. A later assignment
   can supply the array's dimensions if an earlier one was skipped.
+  A call or `sapply()` can also initialize a local declared with an
+  `NA` axis. Mapping over that local uses its stored length.
   In a closure, `integer(k)` uses the current scalar `k`, including
   updates from earlier loop iterations. For `make <- function(n) integer(n)`,
   the result of `make(k)` is sized from `k`. If the caller must allocate

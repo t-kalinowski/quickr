@@ -3126,6 +3126,136 @@
         return out_;
       }
 
+# a result uses the scalar argument before a later local shadows it
+
+    Code
+      fn
+    Output
+      function(k) {
+          declare(type(k = integer(1)))
+          make <- function(n) {
+            y <- integer(n)
+            n <- n + 1L
+            y
+          }
+          first <- make(k)
+          c(length(first), length(make(k + 1L)), length(make(1L)))
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(k, out_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_int, c_null_char
+        implicit none
+      
+        ! manifest start
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
+        ! args
+        integer(c_int), intent(in) :: k
+        integer(c_int), intent(out) :: out_(3)
+      
+        ! locals
+        integer(c_int), allocatable :: first(:)
+        ! manifest end
+      
+        allocate(first(k))
+      
+      
+      
+        call make(k, first)
+        if (quickr_err_msg(1) /= c_null_char) return
+        block
+          integer(c_int), allocatable :: btmp1_(:)
+          integer(c_int), allocatable :: btmp2_(:)
+      
+          allocate(btmp1_((k + 1)))
+          call make((k + 1_c_int), btmp1_)
+          if (quickr_err_msg(1) /= c_null_char) return
+          allocate(btmp2_((0 + 1)))
+          call make(1_c_int, btmp2_)
+          if (quickr_err_msg(1) /= c_null_char) return
+          out_ = [ size(first), size(btmp1_), size(btmp2_) ]
+        end block
+      
+        contains
+          subroutine make(n, res)
+            use iso_c_binding, only: c_int, c_ptrdiff_t
+            implicit none
+      
+            integer(c_int), intent(in) :: n
+            integer(c_int), intent(out) :: res(:)
+            integer(c_int) :: y(n)
+            integer(c_int) :: n__local_
+      
+            if (n < 0) then
+              call quickr_set_error_msg("invalid 'length' argument")
+              return
+            end if
+            y = 0_c_int
+            n__local_ = (n + 1_c_int)
+            if (size(y, 1, kind=c_ptrdiff_t) /= size(res, 1, kind=c_ptrdiff_t)) then
+              call quickr_set_error_msg("closure result shape does not match output shape")
+              return
+            end if
+            res = y
+          end subroutine
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const int* const k__,
+        int* const out___,
+        char* quickr_err_msg);
+      
+      SEXP fn_(SEXP _args) {
+        // k
+        _args = CDR(_args);
+        SEXP k = CAR(_args);
+        if (TYPEOF(k) != INTSXP) {
+          Rf_error("typeof(k) must be 'integer', not '%s'", Rf_type2char(TYPEOF(k)));
+        }
+        const int* const k__ = INTEGER(k);
+        const R_xlen_t k__len_ = Rf_xlength(k);
+        
+        if (k__len_ != 1)
+          Rf_error("length(k) must be 1, not %0.f",
+                    (double)k__len_);
+        const R_xlen_t out___len_ = 3;
+        SEXP out_ = PROTECT(Rf_allocVector(INTSXP, out___len_));
+        int* out___ = INTEGER(out_);
+        
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
+        fn(k__, out___, quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
 # a fill can allocate after an earlier assignment was skipped
 
     Code
@@ -3477,6 +3607,168 @@
           Rf_error("length(flag) must be 1, not %0.f",
                     (double)flag__len_);
         const R_xlen_t out___len_ = 5;
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
+        fn(flag__, out___, quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
+# calls can supply the first shape of a declared local
+
+    Code
+      fn
+    Output
+      function(flag) {
+          declare(type(flag = logical(1)), type(y = double(NA)), type(z = double(NA)))
+          pair <- function() c(10, 20)
+          if (flag) {
+            y <- z <- c(1, 2, 3)
+          }
+          y <- pair()
+          z <- sapply(y, function(v) v + 1)
+          indexed <- sapply(seq_along(y), function(i) y[i] + 1)
+          c(sum(y), sum(z), sum(indexed))
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(flag, out_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_double, c_int, c_null_char, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
+        ! args
+        integer(c_int), intent(in) :: flag ! logical
+        real(c_double), intent(out) :: out_(3)
+      
+        ! locals
+        real(c_double), allocatable :: y(:)
+        real(c_double), allocatable :: z(:)
+        integer(c_int) :: tmp1_
+        integer(c_int) :: tmp2_
+        real(c_double), allocatable :: indexed(:)
+        ! manifest end
+      
+      
+      
+        if ((flag/=0)) then
+          z = [ 1.0_c_double, 2.0_c_double, 3.0_c_double ]
+          y = z
+        end if
+        if (allocated(y)) then
+          if (size(y, 1, kind=c_ptrdiff_t) /= (2)) deallocate(y)
+        end if
+        if (.not. allocated(y)) allocate(y(2))
+        call pair(y)
+        if (quickr_err_msg(1) /= c_null_char) return
+        if (allocated(z)) then
+          if (size(z, 1, kind=c_ptrdiff_t) /= (size(y, 1, kind=c_ptrdiff_t))) deallocate(z)
+        end if
+        if (.not. allocated(z)) allocate(z(size(y, 1, kind=c_ptrdiff_t)))
+        do tmp1_ = 1_c_int, size(y)
+          call closure1_(y(tmp1_), z(tmp1_))
+      
+        end do
+      
+      
+        if (allocated(indexed)) then
+          if (size(indexed, 1, kind=c_ptrdiff_t) /= (size(y, 1, kind=c_ptrdiff_t))) deallocate(indexed)
+        end if
+        if (.not. allocated(indexed)) allocate(indexed(size(y, 1, kind=c_ptrdiff_t)))
+        do tmp2_ = 1, size(y)
+          call closure2_(tmp2_, indexed(tmp2_))
+      
+        end do
+      
+      
+        out_ = [ sum(y), sum(z), sum(indexed) ]
+      
+        contains
+          subroutine pair(res)
+            use iso_c_binding, only: c_double, c_ptrdiff_t
+            implicit none
+      
+            real(c_double), intent(out) :: res(:)
+      
+      
+            if (2 /= size(res, 1, kind=c_ptrdiff_t)) then
+              call quickr_set_error_msg("closure result shape does not match output shape")
+              return
+            end if
+            res = [ 10.0_c_double, 20.0_c_double ]
+          end subroutine
+          subroutine closure1_(v, res)
+            use iso_c_binding, only: c_double
+            implicit none
+      
+            real(c_double), intent(in) :: v
+            real(c_double), intent(out) :: res
+      
+      
+            res = (v + 1.0_c_double)
+          end subroutine
+          subroutine closure2_(i, res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            integer(c_int), intent(in) :: i
+            real(c_double), intent(out) :: res
+      
+      
+            res = (y(i) + 1.0_c_double)
+          end subroutine
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const int* const flag__,
+        double* const out___,
+        char* quickr_err_msg);
+      
+      SEXP fn_(SEXP _args) {
+        // flag
+        _args = CDR(_args);
+        SEXP flag = CAR(_args);
+        if (TYPEOF(flag) != LGLSXP) {
+          Rf_error("typeof(flag) must be 'logical', not '%s'", Rf_type2char(TYPEOF(flag)));
+        }
+        const int* const flag__ = LOGICAL(flag);
+        const R_xlen_t flag__len_ = Rf_xlength(flag);
+        
+        if (flag__len_ != 1)
+          Rf_error("length(flag) must be 1, not %0.f",
+                    (double)flag__len_);
+        const R_xlen_t out___len_ = 3;
         SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
         double* out___ = REAL(out_);
         
