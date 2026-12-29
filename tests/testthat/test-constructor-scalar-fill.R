@@ -32,6 +32,7 @@ test_that("a fill length is read before a call outside c", {
     sum(c(integer(n + 1L), 1) + 1) + change()
   }
   expect_quick_identical(fn, 3L)
+  expect_translation_snapshots(fn)
 })
 
 test_that("nested zero fills retain types, shapes, and length errors", {
