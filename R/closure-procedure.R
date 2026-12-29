@@ -34,6 +34,7 @@ compile_internal_subroutine <- function(
   inits <- bind_closure_formals(
     formal_vars,
     optional_args,
+    control_flow_formals(stmts, names(formal_vars)),
     formal_scope,
     proc_scope
   )
@@ -75,6 +76,7 @@ closure_statements <- function(fun) {
 bind_closure_formals <- function(
   formal_vars,
   optional_args,
+  copied_args,
   formal_scope,
   proc_scope
 ) {
@@ -86,47 +88,35 @@ bind_closure_formals <- function(
     identical(names(formal_vars) %||% character(), formal_names),
     all(optional_args %in% formal_names)
   )
-  optional_inits <- character()
+  # Reserve every dummy before naming the writable copies.
   for (nm in formal_names) {
-    var <- formal_vars[[nm]]
-    stopifnot(inherits(var, Variable))
-    fortran_name <- var@name %||% fortranize_name(nm)
-
-    arg_var <- Variable(
-      mode = var@mode,
-      dims = var@dims,
-      name = fortran_name,
-      r_name = nm,
-      is_arg = TRUE,
-      argument_binding = var@argument_binding
-    )
-    if (logical_as_int(var)) {
-      arg_var@logical_as_int <- TRUE
-    }
-    formal_scope[[nm]] <- arg_var
-
-    if (nm %in% optional_args) {
-      local_name <- make_shadow_fortran_name(proc_scope, fortran_name)
-      local_var <- Variable(
-        mode = var@mode,
-        dims = var@dims,
-        name = local_name,
-        r_name = nm
-      )
-      if (logical_as_int(var)) {
-        local_var@logical_as_int <- TRUE
-      }
-      local_var@optional_dummy <- fortran_name
-      proc_scope[[nm]] <- local_var
-      optional_inits <- c(
-        optional_inits,
-        glue(
-          "if (present({fortran_name})) then\n  {local_name} = {fortran_name}\nend if"
-        )
-      )
-    }
+    arg <- formal_vars[[nm]]
+    arg@is_arg <- TRUE
+    arg@r_name <- nm
+    formal_scope[[nm]] <- arg
   }
-  optional_inits
+
+  inits <- character()
+  for (nm in intersect(formal_names, c(optional_args, copied_args))) {
+    arg <- formal_scope[[nm]]
+    optional <- nm %in% optional_args
+    local_name <- make_shadow_fortran_name(proc_scope, arg@name)
+    local_var <- Variable(
+      mode = arg@mode,
+      dims = if (optional) arg@dims else storage_dimension_view(arg)@dims,
+      name = local_name,
+      r_name = nm,
+      logical_as_int = logical_as_int(arg)
+    )
+    init <- glue("{local_name} = {arg@name}")
+    if (optional) {
+      local_var@optional_dummy <- arg@name
+      init <- glue("if (present({arg@name})) then\n  {init}\nend if")
+    }
+    proc_scope[[nm]] <- local_var
+    inits <- c(inits, init)
+  }
+  inits
 }
 
 check_optional_initialization <- function(stmts, optional_args) {
