@@ -1,15 +1,18 @@
 # A straight-line assignment can read an argument or capture and introduce
 # a local afterwards. Find the first statement that can introduce a local
 # when a later read may need either binding.
-control_flow_locals <- function(stmts, incoming) {
+control_flow_locals <- function(stmts, incoming, scope) {
   # 'bound' contains definite assignments along the current path.
   # 'first' also includes assignments visited on other paths.
   first <- list()
   reads <- copies <- character()
   visit <- function(expr, bound) {
+    if (is_missing(expr)) {
+      return(bound)
+    }
     if (is.symbol(expr)) {
       name <- as.character(expr)
-      if (name %in% incoming && !name %in% bound) {
+      if (name %in% names(incoming) && !name %in% bound) {
         reads <<- c(reads, name)
         if (!is.null(first[[name]])) copies <<- union(copies, name)
       }
@@ -27,13 +30,15 @@ control_flow_locals <- function(stmts, incoming) {
     }
 
     if (op %in% c("<-", "=", "for")) {
+      must_run <- op == "for" &&
+        for_body_must_run(expr, scope, incoming, names(first))
       current <- visit(expr[[3L]], bound)
       lhs <- expr[[2L]]
       if (is_call(lhs, "[")) {
         visit(lhs, current)
         lhs <- lhs[[2L]]
       }
-      if (is.symbol(lhs) && as.character(lhs) %in% incoming) {
+      if (is.symbol(lhs)) {
         name <- as.character(lhs)
         if (is.null(first[[name]])) {
           first[[name]] <<- at
@@ -45,7 +50,10 @@ control_flow_locals <- function(stmts, incoming) {
       }
       # The iterable runs once, before the first iteration.
       before <- length(reads)
-      visit(expr[[4L]], current)
+      after <- visit(expr[[4L]], current)
+      if (must_run) {
+        bound <- after
+      }
     } else {
       before <- length(reads)
       current <- bound
@@ -56,8 +64,7 @@ control_flow_locals <- function(stmts, incoming) {
 
     if (op %in% c("for", "while", "repeat")) {
       # A read before a definite assignment can see a previous iteration's
-      # write. The loop itself need not execute, so it defines no new locals
-      # on every path to the following statement.
+      # write, even when the loop might execute zero times.
       earlier <- utils::tail(reads, length(reads) - before)
       copies <<- union(copies, intersect(earlier, names(first)))
       return(bound)
@@ -70,6 +77,33 @@ control_flow_locals <- function(stmts, incoming) {
     bound <- visit(stmts[[at]], bound)
   }
   first[intersect(names(first), copies)]
+}
+
+# Only carry definite assignments past a loop when we know the body
+# runs through. Local functions in this procedure have yet to be lowered,
+# so a previously assigned name cannot be assumed to be a builtin here.
+for_body_must_run <- function(loop, scope, incoming, assigned) {
+  if (
+    any(all.names(loop[[3L]]) %in% assigned) ||
+      any(c("break", "next") %in% all.names(loop[[4L]]))
+  ) {
+    return(FALSE)
+  }
+  .[source, reverse, kind] <- resolve_for_source(loop[[3L]], scope)
+  if (kind %in% c(":", "seq")) {
+    return(TRUE)
+  }
+  if (kind != "values" && length(source) == 2L) {
+    source <- unwrap_parens(source[[2L]])
+  }
+  if (kind == "seq_len") {
+    return(is_scalar_integerish(source) && source > 0L)
+  }
+  # A named array and seq_along() over that array have the same length.
+  var <- if (is.symbol(source)) incoming[[as.character(source)]]
+  !is.null(var) &&
+    !is.null(var@mode) &&
+    isTRUE(known_dims_product(var@dims) > 0)
 }
 
 # A previous statement may have changed the captured value. Lower the

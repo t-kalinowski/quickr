@@ -118,6 +118,69 @@ test_that("a loop can edit its own copy of a captured array", {
   expect_quick_identical(fn, 10, c(10, 20, 40))
 })
 
+test_that("an unconditional loop overwrite can change a capture's shape", {
+  fn <- function(x) {
+    declare(type(x = double(3)))
+    overwrite <- function() {
+      for (i in seq_len(1L)) {
+        x <- 1
+      }
+      x
+    }
+    overwrite()
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, c(10, 20, 40))
+})
+
+test_that("a fixed array supplies at least one iteration before a read", {
+  fn <- function(x) {
+    declare(type(x = double(3)))
+    last_value <- function() {
+      for (item in x) {
+        x <- item
+      }
+      x
+    }
+    last_index <- function(v) {
+      for (i in seq_along(v)) {
+        v <- i
+      }
+      v
+    }
+    value <- last_value()
+    index <- last_index(x)
+    list(value, index)
+  }
+  expect_quick_identical(fn, c(10, 20, 40))
+})
+
+test_that("a skipped write leaves the captured value available", {
+  fn <- function(x, indices) {
+    declare(type(x = double(1)), type(indices = integer(n)))
+    overwrite <- function() {
+      seq_len <- function(n) indices
+      for (i in seq_len(1L)) {
+        x <- 1
+      }
+      x
+    }
+    early <- function() {
+      for (i in 2L:1L) {
+        if (length(indices) == 0L) {
+          break
+        }
+        x <- 42
+      }
+      x
+    }
+    first <- overwrite()
+    second <- early()
+    list(first, second)
+  }
+  expect_quick_identical(fn, list(10, integer()), list(10, 1L))
+})
+
 test_that("initializing a capture keeps the parallel directive on its loop", {
   fn <- function(x, total) {
     declare(type(x = double(n)), type(total = double(1)))

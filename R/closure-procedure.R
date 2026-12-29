@@ -31,8 +31,8 @@ compile_internal_subroutine <- function(
 
   stmts <- closure_statements(closure_obj@fun)
   check_optional_initialization(stmts, optional_args)
-  incoming <- c(names(formal_vars), names(scope_vars(scope_root(proc_scope))))
-  copies <- control_flow_locals(stmts, incoming)
+  incoming <- c(formal_vars, scope_vars(scope_root(proc_scope)))
+  copies <- control_flow_locals(stmts, incoming, proc_scope)
   inits <- bind_closure_formals(
     formal_vars,
     optional_args,

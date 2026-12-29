@@ -684,6 +684,11 @@ value available. These local updates leave the caller's array unchanged.
 The same rule applies to a captured array that a loop edits locally.
 For example, `x[1L] <<- 9` before the loop makes the first increment start
 at 9, even if a pair of braces groups the update and the loop.
+If a loop always overwrites the whole variable before it is read,
+the first assignment can give the local a different shape. For example,
+`for (i in seq_len(1L)) x <- 1` followed by `x` returns a scalar even
+when the enclosing `x` is an array.
+
 Keep the enclosing binding stable while a conditional assignment may have
 created a local of the same name. If the enclosing value also needs to
 change, use a separate local name to make the two bindings explicit.

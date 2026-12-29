@@ -664,3 +664,86 @@
         return _ans;
       }
 
+# an unconditional loop overwrite can change a capture's shape
+
+    Code
+      fn
+    Output
+      function(x) {
+          declare(type(x = double(3)))
+          overwrite <- function() {
+            for (i in seq_len(1L)) {
+              x <- 1
+            }
+            x
+          }
+          overwrite()
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, out_) bind(c)
+        use iso_c_binding, only: c_double
+        implicit none
+      
+        ! manifest start
+        ! args
+        real(c_double), intent(in) :: x(3)
+        real(c_double), intent(out) :: out_
+        ! manifest end
+      
+      
+      
+        call overwrite(out_)
+      
+        contains
+          subroutine overwrite(res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            real(c_double), intent(out) :: res
+            integer(c_int) :: i
+            integer(c_int) :: ctmp1_
+            real(c_double) :: x__local_
+      
+            do ctmp1_ = 1, 1_c_int
+              i = ctmp1_
+              x__local_ = 1.0_c_double
+            end do
+            res = x__local_
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(const double* const x__, double* const out___);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        if (x__len_ != 3)
+          Rf_error("length(x) must be 3, not %0.f",
+                    (double)x__len_);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        fn(x__, out___);
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
