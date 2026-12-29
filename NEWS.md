@@ -1,5 +1,8 @@
 # quickr (development version)
 
+- In `x[rep.int(i, times)]`, changing `i` while evaluating `times` now
+  leaves the repeated index unchanged.
+
 - `sapply(seq_along(x), f)` now visits every element of `x` after its
   dimension variable changes. A local function named `seq_along` or
   `seq_len` supplies its actual values to the callback.
