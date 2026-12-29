@@ -345,7 +345,7 @@ replacement_value_before_indices <- function(
   hoist,
   scope
 ) {
-  if (indices_hoist$has_code()) {
+  if (!indices_hoist$is_empty()) {
     dims <- lapply(value@value@dims, function(dim) {
       if (dim_guard_spellable(dim, scope)) dim else NA_integer_
     })
@@ -357,10 +357,7 @@ replacement_value_before_indices <- function(
       logical_as_int = logical_as_int(value@value) &&
         !isTRUE(value@logical_booleanized)
     )
-    if (indices_hoist$contains_runtime_guard()) {
-      hoist$mark_runtime_guard()
-    }
-    hoist$emit(indices_hoist$render(character()))
+    indices_hoist$replay_into(hoist)
   }
   value
 }
@@ -383,7 +380,7 @@ register_r2f_handler(
     stopifnot(is_call(target_call <- args[[1L]], "["))
 
     value <- r2f(args[[2L]], scope, ..., hoist = hoist)
-    indices_hoist <- capture_inheriting_deferred_errors(hoist)
+    indices_hoist <- hoist$capture()
     lhs <- compile_subscript_lhs(
       target_call,
       scope,
@@ -501,7 +498,7 @@ register_r2f_handler(
     host_var <- resolve_superassign_target(name, scope)
 
     value <- r2f(args[[2L]], scope, ..., hoist = hoist)
-    indices_hoist <- capture_inheriting_deferred_errors(hoist)
+    indices_hoist <- hoist$capture()
     lhs <- compile_subscript_lhs(
       subset_call,
       scope,

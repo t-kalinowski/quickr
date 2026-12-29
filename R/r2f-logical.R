@@ -7,9 +7,9 @@ r2f_handlers[["!"]] <- function(args, scope, ..., hoist = NULL) {
   stopifnot(length(args) == 1L)
   x <- r2f(args[[1L]], scope, ..., hoist = hoist)
   if (x@value@mode != "logical") {
-    stop_static_mode_error(
+    stop(
       "'!' expects a logical value; numeric coercions not yet supported",
-      hoist
+      call. = FALSE
     )
   }
   x <- booleanize_logical_as_int(x)
@@ -43,7 +43,7 @@ lower_comparison_operands <- function(args, scope, op, ..., hoist = NULL) {
       c("<", "<=", ">", ">=") &&
       "complex" %in% c(left@value@mode, right@value@mode)
   ) {
-    stop_static_mode_error("invalid comparison with complex values", hoist)
+    stop("invalid comparison with complex values", call. = FALSE)
   }
   .[left, right] <- promote_arith_pair(left, right, "comparison")
   conform_elementwise_operands(
@@ -137,9 +137,9 @@ lower_logical_operands <- function(args, scope, op, ..., hoist = NULL) {
   .[left, right] <- lower_elementwise_operands(args, scope, ..., hoist = hoist)
   for (operand in list(left, right)) {
     if (operand@value@mode != "logical") {
-      stop_static_mode_error(
+      stop(
         paste0("`", op, "` requires logical operands"),
-        hoist
+        call. = FALSE
       )
     }
   }
@@ -600,11 +600,9 @@ lower_short_circuit_operator <- function(
   # shadow it.
   tmp <- scope_unique_var(scope, mode = "logical", dims = NULL)
   register_openmp_private(scope, tmp@name)
-  sub <- new_hoist(scope)
-  sub$defer_static_shape_error <- TRUE
-  sub$defer_builtin_arity_error <- TRUE
-  sub$defer_static_mode_error <- TRUE
-  deferred_error <- NULL
+  # Lowering errors anywhere in the right operand become diagnostics
+  # inside this branch. The emitted prefix still runs before the error.
+  sub <- new_hoist(scope, defer_errors = TRUE)
   right <- tryCatch(
     r2f(
       args[[2L]],
@@ -613,16 +611,12 @@ lower_short_circuit_operator <- function(
       hoist = sub,
       defer_andor_error = TRUE
     ),
-    quickr_deferred_branch_error = function(error) {
-      deferred_error <<- conditionMessage(error)
-      NULL
-    },
-    error = function(error) {
-      deferred_error <<- conditionMessage(error)
-      NULL
-    }
+    error = identity
   )
-  if (is.null(deferred_error)) {
+  if (inherits(right, "error")) {
+    emit_quickr_error_if(".true.", conditionMessage(right), sub, scope)
+    right <- Fortran(".false.", Variable("logical"))
+  } else {
     right <- check_short_circuit_operand(
       right,
       op,
@@ -630,9 +624,6 @@ lower_short_circuit_operator <- function(
       scope,
       defer_error = TRUE
     )
-  } else {
-    emit_quickr_error_if(".true.", deferred_error, sub, scope)
-    right <- Fortran(".false.", Variable("logical"))
   }
 
   hoist$emit(glue("{tmp@name} = {left}"))

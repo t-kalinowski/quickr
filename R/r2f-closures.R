@@ -18,38 +18,6 @@ resolve_local_closure <- function(callable, scope) {
   NULL
 }
 
-lower_local_closure_call <- function(
-  call,
-  callable,
-  closure,
-  scope,
-  ...,
-  hoist,
-  needs_value
-) {
-  call[[1L]] <- callable
-  compile <- function() {
-    compile_closure_call(
-      call,
-      closure,
-      closure@name,
-      scope,
-      ...,
-      hoist = hoist,
-      needs_value = needs_value
-    )
-  }
-  if (!isTRUE(hoist$defer_builtin_arity_error)) {
-    return(compile())
-  }
-  tryCatch(
-    compile(),
-    quickr_deferred_branch_error = function(error) stop(error),
-    error = function(error) stop_deferred_branch_error(conditionMessage(error))
-  )
-}
-
-
 is_function_call <- function(x) {
   is.call(x) && identical(x[[1L]], as.symbol("function"))
 }
@@ -1105,8 +1073,8 @@ compile_local_closure_proc <- function(
 
 compile_closure_call <- function(
   call_expr,
+  callable,
   closure_obj,
-  proc_name,
   scope,
   ...,
   hoist,
@@ -1115,12 +1083,12 @@ compile_closure_call <- function(
   stopifnot(
     is.call(call_expr),
     inherits(closure_obj, LocalClosure),
-    is_string(proc_name),
     inherits(scope, "quickr_scope"),
     inherits(hoist, "environment"),
     is_bool(needs_value)
   )
 
+  call_expr[[1L]] <- callable
   call_info <- match_closure_call_args(
     call_expr,
     closure_obj,
@@ -1134,13 +1102,13 @@ compile_closure_call <- function(
   args_present <- call_info$args_present
 
   last_expr <- closure_last_expr(closure_obj@fun)
-  defer_errors <- isTRUE(hoist$defer_builtin_arity_error)
+  defer_errors <- hoist$defer_errors
   if (is.null(last_expr) && needs_value && !defer_errors) {
     stop("local closure calls that return `NULL` cannot be used as values")
   }
 
   proc <- compile_local_closure_proc(
-    proc_name,
+    closure_obj@name,
     closure_obj,
     scope,
     formal_vars = formal_vars,
@@ -1160,7 +1128,7 @@ compile_closure_call <- function(
     )
     if (needs_value) {
       hoist$emit(call_stmt)
-      stop_deferred_branch_error("local closure does not return a value")
+      stop("local closure does not return a value", call. = FALSE)
     }
     return(Fortran(call_stmt))
   }
@@ -1187,7 +1155,7 @@ compile_closure_call <- function(
 
   if (!is.null(proc$error)) {
     hoist$emit(call_stmt)
-    stop_deferred_branch_error(conditionMessage(proc$error))
+    stop(proc$error)
   }
 
   if (needs_value) {
@@ -1228,7 +1196,7 @@ compile_closure_call_assignment <- function(
     assignment_fortran_name(target_name, scope)
   }
 
-  defer_errors <- isTRUE(hoist$defer_builtin_arity_error)
+  defer_errors <- hoist$defer_errors
   if (is.null(closure_last_expr(closure_obj@fun)) && !defer_errors) {
     stop("local closure calls that return `NULL` cannot be assigned")
   }
@@ -1273,7 +1241,7 @@ compile_closure_call_assignment <- function(
       glue("call {proc$name}({str_flatten_commas(inputs$args)})"),
       quickr_error_return_if_set(scope, uses_errors = proc$uses_errors)
     ))
-    stop_deferred_branch_error("local closure does not return a value")
+    stop("local closure does not return a value", call. = FALSE)
   }
   if (!target_exists) {
     inferred_res_var <- proc$res_var
@@ -1348,7 +1316,7 @@ compile_closure_call_assignment <- function(
   ))
   if (!is.null(proc$error)) {
     hoist$emit(out)
-    stop_deferred_branch_error(conditionMessage(proc$error))
+    stop(proc$error)
   }
   out
 }
@@ -1483,7 +1451,7 @@ compile_sapply_assignment <- function(
     formal_vars,
     res_var,
     forbid_superassign = out_name,
-    defer_errors = isTRUE(hoist$defer_builtin_arity_error)
+    defer_errors = hoist$defer_errors
   )
 
   if (!is.null(parallel) || scope_in_openmp(scope)) {
@@ -1508,7 +1476,7 @@ compile_sapply_assignment <- function(
         formal_vars,
         res_var,
         forbid_superassign = out_name,
-        defer_errors = isTRUE(hoist$defer_builtin_arity_error)
+        defer_errors = hoist$defer_errors
       )
     }
 

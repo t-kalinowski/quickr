@@ -76,7 +76,7 @@ register_r2f_handler(
       mask_hoist <- create_mask_hoist()
       dots <- list(...)
       arg_hoist <- if (ordered) {
-        capture_inheriting_deferred_errors(dots$hoist)
+        dots$hoist$capture()
       } else {
         dots$hoist
       }
