@@ -656,7 +656,7 @@ dim_guard_spellable <- function(dim, scope) {
 # Reassignment cannot re-declare a Fortran variable to a new shape the
 # way R rebinds a symbol, so rank and every extent must stay
 # compatible. Scalar/array reassignments are refused. A deferred-shape
-# local (declared with NA dims) reallocates extents on
+# local (unknown or statement-dependent dimensions) reallocates extents on
 # same-rank whole-array assignment, matching R, so it is exempt. Per
 # axis, a statically known mismatch is a compile error. Otherwise compare
 # actual array extents: dimension bindings can be shadowed in a closure or

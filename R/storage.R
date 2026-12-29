@@ -73,10 +73,9 @@ subroutine_local_allocatable <- function(
     return(FALSE)
   }
 
-  # For declarations like `type(a = double(NA, NA))`, substitute_declared_sizes()
-  # rewrites NA axes to `a__dim_*` symbols. Those sizes are not available for
-  # explicit allocation, so treat these as implicitly-sized locals.
-  if (has_self_size_dims(var)) {
+  # Unknown axes and dimensions supplied by another deferred local are
+  # unavailable in the prologue. The writer supplies the shape.
+  if (is_deferred_local(var)) {
     return(FALSE)
   }
 
@@ -185,11 +184,11 @@ allocate_to_shape <- function(target, shape, hoist, scope) {
   ))
 }
 
-# A named result cannot use a conditional capture's size on entry.
-# The first writer can run more than once, with a new shape each time.
-prepare_local_output <- function(target, scope, hoist) {
-  if (!target@modified && needs_local_extent(target@dims)) {
-    allocate_to_shape(target, target@dims, hoist, scope)
+# The first writer to run can be any branch or loop iteration. Each
+# in-place writer supplies its own result shape before using the storage.
+prepare_local_output <- function(target, scope, hoist, shape = target@dims) {
+  if (is_deferred_local(target)) {
+    allocate_to_shape(target, shape, hoist, scope)
   }
 }
 

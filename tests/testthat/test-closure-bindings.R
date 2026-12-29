@@ -624,6 +624,187 @@ test_that("constructors use the current length of a conditional capture", {
   expect_quick_identical(fn, TRUE, FALSE)
 })
 
+test_that("a constructor reads the current scalar capture", {
+  fn <- function(k, flag) {
+    declare(type(k = integer(1)), type(flag = logical(1)))
+    edit <- function() {
+      if (flag) {
+        k <- 3L
+      }
+      k <<- 9L
+      y <- integer(k)
+      length(y)
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, list(2L, TRUE), list(2L, FALSE))
+})
+
+test_that("an array keeps the size supplied by a writable scalar argument", {
+  fn <- function(n, flag) {
+    declare(type(n = integer(1)), type(flag = logical(1)))
+    inc <- function(v) v + 1L
+    edit <- function(k) {
+      before <- integer(k)
+      if (flag) {
+        k <- 3L
+      }
+      y <- integer(k + 1L)
+      k <- 9L
+      z <- inc(y)
+      c(length(before), length(y), length(integer(k)), sum(z), sum(inc(y)))
+    }
+    edit(n)
+  }
+  expect_quick_identical(fn, list(2L, TRUE), list(2L, FALSE))
+})
+
+test_that("a later scalar write supplies the size on the next iteration", {
+  fn <- function(k) {
+    declare(type(k = integer(1)))
+    edit <- function() {
+      extra <- 2L
+      total <- 0L
+      for (i in seq_len(2L)) {
+        y <- integer(k + extra)
+        total <- total + length(y)
+        k <<- k + 1L
+        extra <- extra + 1L
+      }
+      total
+    }
+    edit()
+  }
+  expect_quick_identical(fn, 2L)
+})
+
+test_that("a saved count still refers to its original input under a shadow", {
+  fn <- function(n) {
+    declare(type(n = integer(1)))
+    k <- n
+    make <- function() integer(k)
+    read <- function(n) length(integer(k))
+    c(length(make()), read(7L))
+  }
+  expect_quick_identical(fn, 3L)
+})
+
+test_that("a result uses the scalar argument before a later local shadows it", {
+  fn <- function(k) {
+    declare(type(k = integer(1)))
+    make <- function(n) {
+      y <- integer(n)
+      n <- n + 1L
+      y
+    }
+    first <- make(k)
+    c(length(first), length(make(k + 1L)), length(make(1L)))
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, 2L, 0L)
+})
+
+test_that("a callback result can be sized from an unchanged input", {
+  fn <- function(k) {
+    declare(type(k = integer(1)))
+    out <- sapply(seq_len(2L), function(i) integer(k))
+    out
+  }
+  expect_quick_identical(fn, 3L)
+})
+
+test_that("a caller cannot infer an array size computed only inside the closure", {
+  fn <- function(k, flag) {
+    declare(type(k = integer(1)), type(flag = logical(1)))
+    edit <- function() {
+      if (flag) {
+        k <- 3L
+      }
+      k <<- 9L
+      y <- integer(k)
+      y
+    }
+    sum(edit())
+  }
+  mapped <- function(k, flag) {
+    declare(type(k = integer(1)), type(flag = logical(1)))
+    out <- sapply(seq_len(2L), function(i) {
+      if (flag) {
+        k <- 3L
+      }
+      integer(k)
+    })
+    sum(out)
+  }
+
+  for (f in list(fn, mapped)) {
+    expect_error(
+      quick(f),
+      "closure result dimensions must be known to the caller"
+    )
+  }
+})
+
+test_that("a fill can allocate after an earlier assignment was skipped", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)), type(x = double(NA)))
+    x <- c(1, 2, 3)
+    edit <- function() {
+      if (flag) {
+        x[1L] <- 1
+      }
+      if (flag) {
+        y <- double(length(x))
+      }
+      y <- double(length(x))
+      sum(y)
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, FALSE, TRUE)
+})
+
+test_that("each writer can initialize a local whose first assignment was skipped", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)), type(x = double(NA)))
+    x <- c(1, 2, 3)
+    pair <- function() c(10, 20)
+    edit <- function() {
+      if (flag) {
+        x[1L] <- 4
+        a <- b <- mapped <- double(length(x))
+        diagonal <- diag(length(x))
+      }
+      a <- c(5, 6)
+      b <- pair()
+      mapped <- sapply(seq_len(4L), function(i) as.double(i))
+      diagonal <- diag(2L)
+      c(sum(a), sum(b), sum(mapped), sum(diagonal), sum(x))
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, FALSE, TRUE)
+})
+
+test_that("calls can supply the first shape of a declared local", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)), type(y = double(NA)), type(z = double(NA)))
+    pair <- function() c(10, 20)
+    if (flag) {
+      y <- z <- c(1, 2, 3)
+    }
+    y <- pair()
+    z <- sapply(y, function(v) v + 1)
+    indexed <- sapply(seq_along(y), function(i) y[i] + 1)
+    c(sum(y), sum(z), sum(indexed))
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, FALSE, TRUE)
+})
+
 test_that("a named call result keeps its size after a capture changes", {
   fn <- function(flag) {
     declare(type(flag = logical(1)), type(x = double(NA)))
