@@ -83,8 +83,7 @@ r2f_handlers[["as.vector"]] <- function(args, scope = NULL, ..., hoist = NULL) {
   if (mode %in% c("double", "numeric", "integer")) {
     # as.vector() uses built-in coercions regardless of local bindings.
     coercion <- if (mode == "integer") quote(as.integer) else quote(as.double)
-    handler <- get_r2f_handler(coercion)
-    return(handler(list(x_arg), scope, ..., hoist = hoist))
+    return(invoke_handler(coercion, list(x_arg), scope, ..., hoist = hoist))
   }
   if (!mode %in% c("any", "logical", "complex")) {
     stop(
