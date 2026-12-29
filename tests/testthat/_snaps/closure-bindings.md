@@ -1910,3 +1910,181 @@
         return out_;
       }
 
+# calls size their output from the current local after a resize
+
+    Code
+      fn
+    Output
+      function(flag) {
+          declare(type(flag = logical(1)), type(x = double(NA)))
+          x <- c(1, 2, 3)
+          inc <- function(v) v + 1
+          edit <- function() {
+            x <<- c(6, 7, 8, 9)
+            if (flag) {
+              x[1L] <- 1
+            }
+            x <<- c(10, 20)
+            x <- inc(x)
+            x <- (inc(x))
+            sum(x) + length(x)
+          }
+          edit()
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(flag, out_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_double, c_int, c_null_char, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
+        ! args
+        integer(c_int), intent(in) :: flag ! logical
+        real(c_double), intent(out) :: out_
+      
+        ! locals
+        real(c_double), allocatable :: x(:)
+      
+        ! targets
+        target :: x
+        ! manifest end
+      
+      
+        x = [ 1.0_c_double, 2.0_c_double, 3.0_c_double ]
+      
+      
+        call edit(out_)
+        if (quickr_err_msg(1) /= c_null_char) return
+      
+        contains
+          subroutine inc(v, res)
+            use iso_c_binding, only: c_double, c_ptrdiff_t
+            implicit none
+      
+            real(c_double), intent(in) :: v(:)
+            real(c_double), intent(out) :: res(:)
+      
+      
+            if (size((v + 1.0_c_double), 1, kind=c_ptrdiff_t) /= size(res, 1, kind=c_ptrdiff_t)) then
+              call quickr_set_error_msg("closure result shape does not match output shape")
+              return
+            end if
+            res = (v + 1.0_c_double)
+          end subroutine
+          subroutine edit(res)
+            use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+            implicit none
+      
+            real(c_double), intent(out) :: res
+            real(c_double), pointer, contiguous :: x__local_(:)
+            real(c_double), target, allocatable :: x__copy_(:)
+      
+            x = [ 6.0_c_double, 7.0_c_double, 8.0_c_double, 9.0_c_double ]
+            if ((flag/=0)) then
+              block
+                real(c_double) :: btmp1_
+      
+                btmp1_ = 1.0_c_double
+                if (.not. allocated(x__copy_)) x__local_ => x
+                if (.not. allocated(x__copy_)) then
+                  x__copy_ = x
+                  x__local_ => x__copy_
+                end if
+                x__local_(1_c_int) = btmp1_
+              end block
+            end if
+            x = [ 10.0_c_double, 20.0_c_double ]
+            block
+              real(c_double), allocatable :: btmp1_(:)
+      
+              if (.not. allocated(x__copy_)) x__local_ => x
+              allocate(btmp1_(size(x__local_, 1, kind=c_ptrdiff_t)))
+              if (.not. allocated(x__copy_)) then
+                x__copy_ = x
+                x__local_ => x__copy_
+              end if
+              call inc(x__local_, btmp1_)
+              if (quickr_err_msg(1) /= c_null_char) return
+              x__local_ = btmp1_
+            end block
+            block
+              real(c_double), allocatable :: btmp1_(:)
+      
+              if (.not. allocated(x__copy_)) x__local_ => x
+              allocate(btmp1_(size(x__local_, 1, kind=c_ptrdiff_t)))
+              call inc(x__local_, btmp1_)
+              if (quickr_err_msg(1) /= c_null_char) return
+              if (.not. allocated(x__copy_)) x__local_ => x
+              if ((size(x__local_, 1, kind=c_ptrdiff_t)) /= (size((btmp1_), 1, kind=c_ptrdiff_t))) then
+                call quickr_set_error_msg("reassignment must preserve the shape of `x`")
+                return
+              end if
+              if (.not. allocated(x__copy_)) then
+                x__copy_ = x
+                x__local_ => x__copy_
+              end if
+              x__local_ = (btmp1_)
+            end block
+            if (.not. allocated(x__copy_)) x__local_ => x
+            if (.not. allocated(x__copy_)) x__local_ => x
+            res = (sum(x__local_) + size(x__local_))
+          end subroutine
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const int* const flag__,
+        double* const out___,
+        char* quickr_err_msg);
+      
+      SEXP fn_(SEXP _args) {
+        // flag
+        _args = CDR(_args);
+        SEXP flag = CAR(_args);
+        if (TYPEOF(flag) != LGLSXP) {
+          Rf_error("typeof(flag) must be 'logical', not '%s'", Rf_type2char(TYPEOF(flag)));
+        }
+        const int* const flag__ = LOGICAL(flag);
+        const R_xlen_t flag__len_ = Rf_xlength(flag);
+        
+        if (flag__len_ != 1)
+          Rf_error("length(flag) must be 1, not %0.f",
+                    (double)flag__len_);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
+        fn(flag__, out___, quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
+        
+        UNPROTECT(1);
+        return out_;
+      }
+

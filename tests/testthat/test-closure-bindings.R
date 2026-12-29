@@ -475,3 +475,24 @@ test_that("a whole-array write checks the current extent of a capture", {
   }
   expect_quick_identical(fn, TRUE, FALSE)
 })
+
+test_that("calls size their output from the current local after a resize", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)), type(x = double(NA)))
+    x <- c(1, 2, 3)
+    inc <- function(v) v + 1
+    edit <- function() {
+      x <<- c(6, 7, 8, 9)
+      if (flag) {
+        x[1L] <- 1
+      }
+      x <<- c(10, 20)
+      x <- inc(x)
+      x <- (inc(x))
+      sum(x) + length(x)
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, TRUE, FALSE)
+})

@@ -137,8 +137,9 @@ assignment_output <- function(target, scope, hoist, proc, arguments = list()) {
   if (!has_binding(accesses, binding)) {
     return(list(name = target@name, post = ""))
   }
-  # The dimension variables may have changed since the target was allocated.
-  tmp <- hoist$declare_tmp(
+  # Use the target's current storage after evaluating the arguments.
+  # A conditional capture may now refer to its own allocation.
+  tmp <- hoist$declare_tmp_at_point(
     mode = target@mode,
     dims = storage_dimension_view(target)@dims,
     logical_as_int = logical_as_int(target)
