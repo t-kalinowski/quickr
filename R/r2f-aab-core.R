@@ -82,7 +82,7 @@ r2f <- function(
 
 lower_symbol <- function(e, scope, hoist) {
   name <- as.character(e)
-  var <- scope_read_variable(name, scope)
+  var <- hoist$read_variable(name, scope)
   if (inherits(var, SvdResult)) {
     stop("svd() results must be accessed with $d, $u, or $v", call. = FALSE)
   }

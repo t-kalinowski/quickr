@@ -1,7 +1,11 @@
 # A statement owns the temporary declarations and allocation sites for
 # all its operands. Capturing an operand gives it a separate stream of code
 # while keeping those temporaries visible to the rest of the statement.
-new_hoist <- function(scope, defer_errors = scope_state(scope)$defer_errors) {
+new_hoist <- function(
+  scope,
+  defer_errors = scope_state(scope)$defer_errors,
+  procedure = scope
+) {
   block_scope <- NULL
   point_allocated <- character()
 
@@ -53,6 +57,19 @@ new_hoist <- function(scope, defer_errors = scope_state(scope)$defer_errors) {
     h$declare_tmp <- declare_tmp
     h$allocation_guard_at_point <- allocation_guard_at_point
 
+    # The lookup scope of a default argument can differ from the procedure
+    # emitting its read. A branch block still belongs to that procedure.
+    h$read_variable <- function(name, lookup) {
+      var <- scope_read_variable(name, lookup)
+      if (scope_is_closure(procedure) && inherits(var, Variable)) {
+        binding <- scope_variable_binding(name, lookup)
+        if (identical(binding$scope, scope_root(procedure))) {
+          scope_record_host_reads(procedure, list(binding))
+        }
+      }
+      var
+    }
+
     h$emit <- function(..., guard = FALSE) {
       lines <<- c(
         lines,
@@ -92,7 +109,9 @@ new_hoist <- function(scope, defer_errors = scope_state(scope)$defer_errors) {
     h$capture <- new_buffer
     # A branch with a shorter lifetime needs its own declarations. Its
     # diagnostic policy comes from the enclosing procedure, as for a statement.
-    h$capture_block <- function() new_hoist(ensure_block_scope())
+    h$capture_block <- function() {
+      new_hoist(ensure_block_scope(), procedure = procedure)
+    }
     h
   }
 

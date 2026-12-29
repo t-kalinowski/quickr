@@ -75,6 +75,7 @@ new_scope <- function(
   state$kind <- kind
   state$return_names <- return_names
   state$forbid_superassign <- forbid_superassign
+  state$host_reads <- list()
   state$host_writes <- list()
   state$uses_errors <- FALSE
   state$openmp <- NULL

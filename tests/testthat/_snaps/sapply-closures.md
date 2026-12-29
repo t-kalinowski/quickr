@@ -1431,7 +1431,7 @@
         block
           real(c_double), allocatable :: btmp1_(:, :)
       
-          allocate(btmp1_(x__dim_1_, x__dim_2_))
+          allocate(btmp1_(size(out, 1, kind=c_ptrdiff_t), size(out, 2, kind=c_ptrdiff_t)))
           do tmp1_ = 1_c_int, x__dim_2_
             call closure1_(tmp1_, btmp1_(:, tmp1_))
             if (quickr_err_msg(1) /= c_null_char) return

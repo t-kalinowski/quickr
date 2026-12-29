@@ -188,29 +188,14 @@ compile_closure_call_assignment <- function(
     assignment_result(target),
     require_value = TRUE
   )
-  arg_reads_target <- FALSE
   if (is.null(target@mode)) {
     target@mode <- proc$res_var@mode
     target@dims <- proc$res_var@dims
     target@logical_as_int <- proc$res_var@logical_as_int
-  } else {
-    arg_reads_target <- any(map_lgl(call_info$args_expr, function(e) {
-      target@r_name %in% all.vars(e, functions = FALSE)
-    }))
   }
 
-  res_target <- target@name
-  post <- ""
-  if (arg_reads_target) {
-    tmp <- hoist$declare_tmp(
-      mode = target@mode,
-      dims = target@dims,
-      logical_as_int = logical_as_int(target)
-    )
-    res_target <- tmp@name
-    post <- glue("{target@name} = {res_target}")
-  }
-
-  code <- emit_closure_call(proc, call_info, scope, hoist, res_target, post)
+  inputs <- unlist(call_info$arg_bindings, recursive = FALSE, use.names = FALSE)
+  out <- assignment_output(target, scope, hoist, proc, inputs)
+  code <- emit_closure_call(proc, call_info, scope, hoist, out$name, out$post)
   finish_assignment(target, code, scope)
 }

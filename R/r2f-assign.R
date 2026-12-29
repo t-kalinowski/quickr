@@ -93,6 +93,23 @@ assignment_result <- function(target, dims = target@dims) {
   )
 }
 
+# A procedure's output cannot alias its inputs or host accesses. Copy the
+# result back only after the call (or all callback iterations) succeeds.
+assignment_output <- function(target, scope, hoist, proc, arguments = list()) {
+  binding <- list(scope = scope, name = target@r_name)
+  accesses <- c(proc$host_reads, proc$host_writes, arguments)
+  if (!has_binding(accesses, binding)) {
+    return(list(name = target@name, post = ""))
+  }
+  # The dimension variables may have changed since the target was allocated.
+  tmp <- hoist$declare_tmp(
+    mode = target@mode,
+    dims = storage_dimension_view(target)@dims,
+    logical_as_int = logical_as_int(target)
+  )
+  list(name = tmp@name, post = glue("{target@name} = {tmp@name}"))
+}
+
 finish_assignment <- function(target, code, scope) {
   scope[[target@r_name]] <- target
   record_ordinary_assignment(target, scope)

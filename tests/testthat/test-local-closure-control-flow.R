@@ -27,6 +27,29 @@ test_that("sapply can bind a local result over a closure formal", {
   expect_translation_snapshots(fn)
 })
 
+test_that("a call can read its destination through a capture", {
+  fn <- function(x) {
+    declare(type(x = double(n)))
+    backwards <- function() rev(x)
+    x <- backwards()
+    x
+  }
+  expect_quick_identical(fn, c(10, 20, 30, 40, 50))
+  expect_translation_snapshots(fn)
+})
+
+test_that("a captured result uses the stored length after its size is rebound", {
+  fn <- function(n, x) {
+    declare(type(n = integer(1)), type(x = double(n)))
+    n <- n + 1L
+    step <- function() x + 1
+    x <- step()
+    x
+  }
+  expect_quick_identical(fn, list(3L, c(1, 4, 9)))
+  expect_translation_snapshots(fn)
+})
+
 test_that("local closures support if/else control flow in sapply()", {
   fn <- function(x, thresh) {
     declare(type(x = double(NA)), type(thresh = double(1)))

@@ -1,3 +1,17 @@
+# Captures are identified by the R binding, even when a caller shadows its
+# name. Only root storage can be host-associated in a generated procedure.
+scope_record_host_reads <- function(scope, reads) {
+  if (length(reads) && scope_is_closure(scope)) {
+    state <- scope_state(scope)
+    state$host_reads <- c(state$host_reads, reads)
+  }
+  invisible()
+}
+
+has_binding <- function(bindings, binding) {
+  any(vapply(bindings, identical, logical(1L), binding))
+}
+
 # A procedure summarizes its own writes, including called procedures.
 # Keep repeated writes until the procedure is complete so a loop can see a
 # second write to the same binding. Binding identity includes the R scope.
@@ -30,6 +44,7 @@ scope_intern_proc <- function(scope, name, definition) {
 scope_register_call <- function(scope, proc) {
   state <- scope_state(scope)
   proc$name <- scope_intern_proc(scope, proc$name, proc$definition)
+  scope_record_host_reads(scope, proc$host_reads)
   scope_record_host_writes(scope, proc$host_writes)
   state$uses_errors <- state$uses_errors || proc$uses_errors
   proc

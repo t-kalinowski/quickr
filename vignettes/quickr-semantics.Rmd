@@ -614,6 +614,12 @@ Inside a local closure, `v <- inc(v)` reads the current value of `v` and
 binds the result locally, just like `v <- (inc(v))`. This also applies to
 `v <- sapply(v, f)` when `v` is a closure argument.
 
+When a local call or an `sapply()` callback reads its destination, quickr
+keeps the old value available until the result is complete. For example,
+with `backwards <- function(i) x[length(x) - i + 1L]`, both
+`x <- sapply(seq_along(x), backwards)` and
+`x <- sapply(seq_along(x), function(i) backwards(i))` reverse `x`.
+
 A local closure can be used in different result positions. For example,
 `positive <- function(x) x > 0` can supply both a local logical value and
 a logical vector returned by `sapply(x, positive)`. quickr generates separate

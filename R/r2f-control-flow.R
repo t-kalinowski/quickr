@@ -181,7 +181,7 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
   # Value iteration: `for (x in foo) { ... }`
   if (is.symbol(iterable_unwrapped)) {
     iterable_name <- as.character(iterable_unwrapped)
-    iterable_var <- get0(iterable_name, scope)
+    iterable_var <- hoist$read_variable(iterable_name, scope)
     if (!inherits(iterable_var, Variable)) {
       stop(
         "could not resolve iterable in for(): ",

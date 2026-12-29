@@ -109,7 +109,7 @@ compile_subscript_lhs <- function(
     if (scope_is_closure(scope)) {
       local_base <- get0(base_name, scope, inherits = FALSE)
       if (is.null(local_base) || !inherits(local_base, Variable)) {
-        parent_base <- scope_read_variable(base_name, scope)
+        parent_base <- hoist$read_variable(base_name, scope)
         if (!inherits(parent_base, Variable)) {
           stop("could not resolve symbol: ", base_name)
         }

@@ -53,6 +53,7 @@ compile_internal_subroutine <- function(
     definition = closure_definition(decls, body),
     res_var = result$var,
     uses_errors = scope_uses_errors(proc_scope),
+    host_reads = unique(scope_state(proc_scope)$host_reads),
     host_writes = unique(scope_state(proc_scope)$host_writes),
     local_bindings = decls$local_bindings,
     error = result$error

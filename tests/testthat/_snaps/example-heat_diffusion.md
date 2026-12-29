@@ -98,7 +98,7 @@
           block
             real(c_double), allocatable :: btmp1_(:, :)
       
-            allocate(btmp1_(nx, ny))
+            allocate(btmp1_(size(temp, 1, kind=c_ptrdiff_t), size(temp, 2, kind=c_ptrdiff_t)))
             call apply_boundary_conditions(temp, btmp1_)
             if (quickr_err_msg(1) /= c_null_char) return
             temp = btmp1_
@@ -106,7 +106,7 @@
           block
             real(c_double), allocatable :: btmp1_(:, :)
       
-            allocate(btmp1_(nx, ny))
+            allocate(btmp1_(size(temp, 1, kind=c_ptrdiff_t), size(temp, 2, kind=c_ptrdiff_t)))
             call update_temperature(temp, k, dx, dy, dt, btmp1_)
             if (quickr_err_msg(1) /= c_null_char) return
             temp = btmp1_
@@ -432,7 +432,7 @@
           block
             real(c_double), allocatable :: btmp1_(:, :)
       
-            allocate(btmp1_(nx, ny))
+            allocate(btmp1_(size(temp, 1, kind=c_ptrdiff_t), size(temp, 2, kind=c_ptrdiff_t)))
             call update_temperature(temp, k, dx, dy, dt, btmp1_)
             if (quickr_err_msg(1) /= c_null_char) return
             temp = btmp1_
