@@ -1,20 +1,17 @@
-# A straight-line assignment can read the dummy and introduce a local
-# afterwards. Find formals whose reads can reach both bindings. Those
-# need one initialized local, shared by every path through the procedure.
-control_flow_formals <- function(stmts, formals) {
-  if (!length(formals)) {
-    return(character())
-  }
-
+# A straight-line assignment can read an argument or capture and introduce
+# a local afterwards. Find the first statement that can introduce a local
+# when a later read may need either binding.
+control_flow_locals <- function(stmts, incoming) {
   # 'bound' contains definite assignments along the current path.
-  # 'written' also includes assignments visited on other paths.
-  written <- reads <- copies <- character()
+  # 'first' also includes assignments visited on other paths.
+  first <- list()
+  reads <- copies <- character()
   visit <- function(expr, bound) {
     if (is.symbol(expr)) {
       name <- as.character(expr)
-      if (name %in% formals && !name %in% bound) {
+      if (name %in% incoming && !name %in% bound) {
         reads <<- c(reads, name)
-        if (name %in% written) copies <<- union(copies, name)
+        if (!is.null(first[[name]])) copies <<- union(copies, name)
       }
     }
     if (!is.call(expr) || is_function_call(expr)) {
@@ -36,9 +33,12 @@ control_flow_formals <- function(stmts, formals) {
         visit(lhs, current)
         lhs <- lhs[[2L]]
       }
-      if (is.symbol(lhs) && as.character(lhs) %in% formals) {
-        written <<- union(written, as.character(lhs))
-        current <- union(current, as.character(lhs))
+      if (is.symbol(lhs) && as.character(lhs) %in% incoming) {
+        name <- as.character(lhs)
+        if (is.null(first[[name]])) {
+          first[[name]] <<- at
+        }
+        current <- union(current, name)
       }
       if (op != "for") {
         return(current)
@@ -58,16 +58,31 @@ control_flow_formals <- function(stmts, formals) {
       # A read before a definite assignment can see a previous iteration's
       # write. The loop itself need not execute, so it defines no new locals
       # on every path to the following statement.
-      incoming <- utils::tail(reads, length(reads) - before)
-      copies <<- union(copies, intersect(incoming, written))
+      earlier <- utils::tail(reads, length(reads) - before)
+      copies <<- union(copies, intersect(earlier, names(first)))
       return(bound)
     }
     current
   }
 
   bound <- character()
-  for (stmt in stmts) {
-    bound <- visit(stmt, bound)
+  for (at in seq_along(stmts)) {
+    bound <- visit(stmts[[at]], bound)
   }
-  copies
+  first[intersect(names(first), copies)]
+}
+
+# A previous statement may have changed the captured value. Lower the
+# ordinary assignment x <- x immediately before its first possible local
+# write. Insert backwards so statement numbers and directives stay valid.
+initialize_capture_copies <- function(stmts, copies) {
+  for (name in rev(names(copies))) {
+    symbol <- as.symbol(name)
+    at <- copies[[name]] - 1L
+    while (at > 0L && is_call(stmts[[at]], "declare")) {
+      at <- at - 1L
+    }
+    stmts <- append(stmts, list(call("<-", symbol, symbol)), after = at)
+  }
+  stmts
 }

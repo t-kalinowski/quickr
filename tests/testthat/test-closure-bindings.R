@@ -98,3 +98,20 @@ test_that("a first overwrite can introduce a differently shaped local", {
   }
   expect_quick_identical(fn, c(10, 20, 40))
 })
+
+test_that("a loop can edit its own copy of a captured array", {
+  fn <- function(x) {
+    declare(type(x = double(n)))
+    edit <- function() {
+      x[1L] <<- 9
+      for (i in seq_along(x)) {
+        x[i] <- x[i] + 1
+      }
+      x
+    }
+    y <- edit()
+    list(x, y)
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, c(10, 20, 40))
+})

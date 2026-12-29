@@ -31,13 +31,17 @@ compile_internal_subroutine <- function(
 
   stmts <- closure_statements(closure_obj@fun)
   check_optional_initialization(stmts, optional_args)
+  incoming <- c(names(formal_vars), names(scope_vars(scope_root(proc_scope))))
+  copies <- control_flow_locals(stmts, incoming)
   inits <- bind_closure_formals(
     formal_vars,
     optional_args,
-    control_flow_formals(stmts, names(formal_vars)),
+    names(copies),
     formal_scope,
     proc_scope
   )
+  captures <- setdiff(names(copies), names(formal_vars))
+  stmts <- initialize_capture_copies(stmts, copies[captures])
   result <- lower_closure_body(stmts, proc_scope, res_var, allow_void_return)
   finalize_optional_arguments(optional_args, formal_scope, proc_scope)
 

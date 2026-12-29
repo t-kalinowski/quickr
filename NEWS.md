@@ -1,5 +1,9 @@
 # quickr (development version)
 
+- Repeated local edits to an array captured from an enclosing function now
+  keep earlier edits. A change to the enclosing array before the loop is
+  visible when the loop starts.
+
 - After a change to `n`, `x <- (step())` and `sum(step())` now use the
   stored length of `x` when `step <- function() x + 1` and `x` was
   declared as `double(n)`.

@@ -681,6 +681,11 @@ Each iteration reads the value left by the previous iteration. For example,
 local argument. A skipped loop or an untaken assignment leaves the incoming
 value available. These local updates leave the caller's array unchanged.
 
+The same rule applies to a captured array that a loop edits locally.
+Keep the enclosing binding stable while a conditional assignment may have
+created a local of the same name. If the enclosing value also needs to
+change, use a separate local name to make the two bindings explicit.
+
 When a local call or an `sapply()` callback reads its destination, quickr
 keeps the old value available until the result is complete. For example,
 with `backwards <- function(i) x[length(x) - i + 1L]`, both
