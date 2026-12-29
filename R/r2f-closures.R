@@ -42,7 +42,6 @@ as_local_closure <- function(fun_expr, env, scope, name = NULL) {
 compile_internal_subroutine <- function(
   proc_name,
   closure_obj,
-  parent_scope,
   formal_vars,
   res_var,
   allow_void_return = FALSE,
@@ -437,25 +436,14 @@ compile_internal_subroutine <- function(
     preserve_attributes = FALSE
   )
 
-  # Lexical lookup follows the definition scope. Effects still belong to the
-  # caller, including writes made by root-defined or nested callees.
-  host_writes <- scope_get(proc_scope, "host_writes", list())
-  for (binding in host_writes) {
-    scope_mark_host_write(parent_scope, binding)
-  }
-  uses_errors <- scope_uses_errors_flag(proc_scope)
-  if (uses_errors) {
-    mark_scope_uses_errors(parent_scope)
-  }
-
   list(
     name = proc_name,
     code = proc_code,
     captures = character(),
     res = res_name,
     res_var = res_var,
-    uses_errors = uses_errors,
-    host_writes = host_writes,
+    uses_errors = scope_uses_errors(proc_scope),
+    host_writes = unique(scope_state(proc_scope)$host_writes),
     local_bindings = unlist(lapply(locals, \(var) var@r_name)),
     error = if (body_failed) expr_error else NULL
   )
@@ -1040,7 +1028,6 @@ compile_local_closure_proc <- function(
   proc <- compile_internal_subroutine(
     proc_name,
     closure_obj,
-    scope,
     formal_vars = formal_vars,
     res_var = res_var,
     allow_void_return = allow_void_return,
@@ -1048,7 +1035,7 @@ compile_local_closure_proc <- function(
     optional_args = optional_args,
     defer_errors = defer_errors
   )
-  scope_add_internal_proc(scope, proc)
+  scope_register_call(scope, proc)
   proc
 }
 
@@ -1260,7 +1247,6 @@ compile_closure_call_assignment <- function(
     }
     scope[[target_name]] <- target_var
   }
-  scope_add_internal_proc(scope, proc)
 
   arg_reads_target <- any(map_lgl(args_expr, function(e) {
     any(all.vars(e, functions = FALSE) == target_name)
@@ -1427,7 +1413,6 @@ compile_sapply_assignment <- function(
   proc <- compile_internal_subroutine(
     proc_name,
     closure_obj,
-    scope,
     formal_vars,
     res_var,
     forbid_superassign = out_name,
@@ -1452,7 +1437,6 @@ compile_sapply_assignment <- function(
       proc <- compile_internal_subroutine(
         proc_name,
         closure_obj,
-        scope,
         formal_vars,
         res_var,
         forbid_superassign = out_name,
@@ -1499,7 +1483,7 @@ compile_sapply_assignment <- function(
     }
   }
 
-  scope_add_internal_proc(scope, proc)
+  scope_register_call(scope, proc)
 
   out_target <- out_name
   post_stmts <- character()
@@ -1567,23 +1551,15 @@ compile_sapply_assignment <- function(
 
   directives <- openmp_directives(parallel)
   if (!is.null(parallel)) {
-    mark_openmp_used(scope)
+    scope_mark_uses_openmp(scope)
   }
-  error_check_inner <- if (is.null(parallel)) {
-    quickr_error_return_if_set(scope, uses_errors = proc$uses_errors)
-  } else {
-    quickr_error_return_if_set(
-      scope,
-      openmp_depth = scope_openmp_depth(scope) + 1L,
-      uses_errors = proc$uses_errors
-    )
-  }
+  error_check_inner <- quickr_error_return_if_set(
+    scope,
+    in_openmp = !is.null(parallel) || scope_in_openmp(scope),
+    uses_errors = proc$uses_errors
+  )
   error_check_after <- if (!is.null(parallel)) {
-    quickr_error_return_if_set(
-      scope,
-      openmp_depth = scope_openmp_depth(scope),
-      uses_errors = proc$uses_errors
-    )
+    quickr_error_return_if_set(scope, uses_errors = proc$uses_errors)
   } else {
     ""
   }

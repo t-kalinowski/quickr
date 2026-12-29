@@ -408,7 +408,10 @@ resolve_superassign_target <- function(name, scope) {
 
   host_var@modified <- TRUE
   host_scope[[name]] <- host_var
-  scope_mark_host_write(scope, scope_variable_binding(name, host_scope))
+  scope_record_host_writes(
+    scope,
+    list(scope_variable_binding(name, host_scope))
+  )
   host_var
 }
 

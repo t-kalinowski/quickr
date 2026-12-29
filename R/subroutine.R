@@ -59,8 +59,8 @@ new_fortran_subroutine <- function(
     }
   }
 
-  uses_errors <- scope_uses_errors_flag(scope)
-  uses_openmp <- scope_uses_openmp_flag(scope)
+  uses_errors <- scope_uses_errors(scope)
+  uses_openmp <- scope_uses_openmp(scope)
   manifest <- r2f.scope(scope, include_errors = uses_errors)
   local_allocs <- attr(manifest, "local_allocations", exact = TRUE) %||%
     character()

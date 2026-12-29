@@ -11,7 +11,7 @@ make_c_bridge <- function(
   closure <- fsub@closure
   scope <- fsub@scope
   uses_rng <- scope_uses_rng(scope)
-  uses_errors <- scope_uses_errors_flag(scope)
+  uses_errors <- scope_uses_errors(scope)
 
   fsub_arg_names <- fsub@signature # arg names
   closure_arg_names <- names(formals(closure)) %||% character()
