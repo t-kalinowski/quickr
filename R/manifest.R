@@ -118,7 +118,11 @@ emit_local_decls <- function(vars, scope) {
   map_chr(vars, function(var) {
     # A deferred local needs a colon for every axis even if just one
     # extent is unknown. Its assignment supplies the shape.
-    shape <- if (is_deferred_local(var) || block_tmp_allocatable(var, scope)) {
+    shape <- if (
+      is_deferred_local(var) ||
+        block_tmp_allocatable(var, scope) ||
+        needs_local_extent(var@dims)
+    ) {
       "deferred"
     } else {
       "explicit"
@@ -284,7 +288,12 @@ dims2f_eval_base_env[["as.integer"]] <- function(x) glue("int({x})")
 dims2f_eval_base_env[["quickr_as_integer"]] <- dims2f_eval_base_env[[
   "as.integer"
 ]]
-dims2f_eval_base_env[["quickr_storage_dim"]] <- function(name, axis, declared) {
+dims2f_eval_base_env[["quickr_storage_dim"]] <- function(
+  name,
+  axis,
+  declared,
+  at_use = FALSE
+) {
   glue("size({name}, {axis}, kind=c_ptrdiff_t)")
 }
 dims2f_eval_base_env[["quickr_seq_length"]] <- function(from, to, by) {

@@ -35,52 +35,6 @@ assignment_extract_fallthrough <- function(rhs) {
   NULL
 }
 
-# Array RHS assignments allocate deferred locals automatically in Fortran.
-# A scalar fill has only shape metadata, so allocate its requested shape
-# explicitly, retaining existing storage when the extents already match.
-allocate_deferred_fill <- function(target, value, hoist, scope) {
-  dims <- vapply(
-    value@value@dims,
-    function(dim) {
-      if (is_scalar_na(dim) || !dim_guard_spellable(dim, scope)) {
-        stop(
-          "a deferred local fill requires known result extents",
-          call. = FALSE
-        )
-      }
-      expr <- dims2f(list(dim), scope)
-      # A storage inquiry such as length(out) must run before deallocation.
-      if (target@name %in% dimension_symbols(dim, include_storage = TRUE)) {
-        return(as.character(materialize_via_hoist(
-          expr,
-          "integer",
-          NULL,
-          hoist,
-          integer_kind = "c_ptrdiff_t"
-        )))
-      }
-      if (nzchar(expr)) expr else "1"
-    },
-    character(1L)
-  )
-  mismatches <- vapply(
-    seq_along(dims),
-    function(axis) {
-      glue("size({target@name}, {axis}, kind=c_ptrdiff_t) /= ({dims[[axis]]})")
-    },
-    character(1L)
-  )
-  condition <- paste(mismatches, collapse = " .or. ")
-  hoist$emit(glue(
-    "
-    if (allocated({target@name})) then
-      if ({condition}) deallocate({target@name})
-    end if
-    if (.not. allocated({target@name})) allocate({target@name}({str_flatten_commas(dims)}))
-    "
-  ))
-}
-
 # Both <- and <<- can replace a deferred array with a new shape. The
 # caller resolves the binding and owns any update to its scope.
 prepare_reassignment <- function(name, target, value, scope, hoist) {
@@ -102,7 +56,7 @@ prepare_reassignment <- function(name, target, value, scope, hoist) {
       Fortran(as.character(value), Variable(value@value@mode)),
       hoist
     )
-    allocate_deferred_fill(target, value, hoist, scope)
+    allocate_to_shape(target, value@value@dims, hoist, scope)
     S7_data(value) <- as.character(scalar)
   }
   value
@@ -135,6 +89,7 @@ assignment_output <- function(target, scope, hoist, proc, arguments = list()) {
   binding <- list(scope = scope, name = target@r_name)
   accesses <- c(proc$host_reads, proc$host_writes, arguments)
   if (is.null(target@capture_storage) && !has_binding(accesses, binding)) {
+    prepare_local_output(target, scope, hoist)
     return(list(name = target@name, post = ""))
   }
   # A bare argument can still see a host write during the call. Keep the
@@ -291,6 +246,7 @@ register_r2f_handler(
       var@input_shape <- value@value@input_shape
       var@logical_as_int <- value@logical_as_int
       var@r <- value@r
+      if (value@scalar_fill) prepare_local_output(var, scope, hoist)
     } else {
       value <- prepare_reassignment(name, var, value, scope, hoist)
     }

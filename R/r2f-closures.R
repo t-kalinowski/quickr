@@ -247,7 +247,11 @@ compile_closure_call_assignment <- function(
   )
   if (is.null(target@mode)) {
     target@mode <- proc$res_var@mode
-    target@dims <- proc$res_var@dims
+    target@dims <- if (scope_is_closure(scope)) {
+      closure_result_dims(proc$result_dims, call_info, scope)
+    } else {
+      proc$res_var@dims
+    }
     target@logical_as_int <- proc$res_var@logical_as_int
   }
 

@@ -704,8 +704,8 @@ register_r2f_handler(
         stop("argument \"nrow\" is missing, with no default", call. = FALSE)
       }
       x_val <- Fortran("1.0_c_double", Variable("double"))
-      nrow <- if (has_nrow) r2size(nrow_arg, scope) else r2size(ncol_arg, scope)
-      ncol <- if (has_ncol) r2size(ncol_arg, scope) else nrow
+      nrow <- r2size(nrow_arg, scope, hoist)
+      ncol <- if (has_ncol) r2size(ncol_arg, scope, hoist) else nrow
       return(diag_matrix(
         x = x_val,
         nrow = nrow,
@@ -792,8 +792,8 @@ register_r2f_handler(
       ))
     }
 
-    nrow <- if (has_nrow) r2size(nrow_arg, scope) else NULL
-    ncol <- if (has_ncol) r2size(ncol_arg, scope) else NULL
+    nrow <- if (has_nrow) r2size(nrow_arg, scope, hoist) else NULL
+    ncol <- if (has_ncol) r2size(ncol_arg, scope, hoist) else NULL
 
     if (is.null(nrow) && is.null(ncol)) {
       nrow <- dim_or_one(x, 1L)

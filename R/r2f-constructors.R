@@ -8,7 +8,7 @@
 # `a:b` sequences, and symbols bound to a known literal vector; anything
 # else falls through to r2dims().
 # Used by: array()
-parse_array_dims <- function(dim_arg, scope) {
+parse_array_dims <- function(dim_arg, scope, hoist) {
   if (
     is.atomic(dim_arg) &&
       typeof(dim_arg) %in% c("integer", "double")
@@ -66,11 +66,11 @@ parse_array_dims <- function(dim_arg, scope) {
         (is.language(var@r) || is.atomic(var@r)) &&
         !identical(var@r, dim_arg)
     ) {
-      return(parse_array_dims(var@r, scope))
+      return(parse_array_dims(var@r, scope, hoist))
     }
   }
 
-  r2dims(dim_arg, scope)
+  r2dims(dim_arg, scope, hoist)
 }
 
 # Product of a dims list when every dim is a known whole number, NA_real_
@@ -291,7 +291,7 @@ lower_zero_fill <- function(args, scope, ..., hoist, request) {
     integer = "0_c_int",
     double = "0.0_c_double"
   )
-  dims <- if (length(args)) r2dims(args, scope) else list(0L)
+  dims <- if (length(args)) r2dims(args, scope, hoist) else list(0L)
   var <- Variable(mode = mode, dims = dims)
   length_dim <- var@dims[[1L]]
   if (is_wholenumber(length_dim)) {
@@ -400,7 +400,7 @@ r2f_handlers[["matrix"]] <- function(args, scope, ..., hoist, request) {
   margs <- matrix_call_args(args)
 
   src <- r2f(margs$data, scope, ..., hoist = hoist, use = "fill")
-  dims <- r2dims(list(margs$nrow, margs$ncol), scope)
+  dims <- r2dims(list(margs$nrow, margs$ncol), scope, hoist)
   out_val <- Variable(mode = src@value@mode, dims = dims)
 
   rows <- dims[[1L]]
@@ -437,7 +437,7 @@ r2f_handlers[["array"]] <- function(args, scope, ..., hoist, request) {
 
   out <- r2f(args$data, scope, ..., hoist = hoist, use = "fill")
   data_scalar <- passes_as_scalar(out@value)
-  target_dims <- parse_array_dims(args$dim, scope)
+  target_dims <- parse_array_dims(args$dim, scope, hoist)
   if (!length(target_dims)) {
     stop("array(dim=) must not be empty", call. = FALSE)
   }

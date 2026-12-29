@@ -218,8 +218,15 @@ sequence_count_is_stable <- function(name, var, scope) {
   length(sites) <= 1L || !any(sites)
 }
 
-r2size <- function(r, scope, sequence = FALSE) {
-  resolve <- function(x) r2size(x, scope, sequence)
+# A constructor evaluates its size here. Other callers only need the
+# shape of an operand that has already gone through ordinary lowering.
+r2size <- function(r, scope, hoist = NULL, sequence = FALSE) {
+  read_variable <- if (is.null(hoist)) {
+    scope_read_variable
+  } else {
+    hoist$read_variable
+  }
+  resolve <- function(x) r2size(x, scope, hoist, sequence)
   sanitize_dim <- function(dim) {
     if (is.symbol(dim) || is.call(dim)) {
       return(resolve(dim))
@@ -228,7 +235,7 @@ r2size <- function(r, scope, sequence = FALSE) {
   }
 
   resolve_var_dim <- function(var_expr, axis, expr = var_expr) {
-    var <- scope_read_variable(as.character(var_expr), scope)
+    var <- read_variable(as.character(var_expr), scope)
     if (!inherits(var, Variable)) {
       stop("could not resolve size: ", deparse1(expr))
     }
@@ -343,7 +350,7 @@ r2size <- function(r, scope, sequence = FALSE) {
             call("quickr_as_integer", inner)
           },
           length = {
-            var <- scope_read_variable(as.character(r[[2L]]), scope)
+            var <- read_variable(as.character(r[[2L]]), scope)
             if (!inherits(var, Variable)) {
               stop("could not resolve size: ", deparse1(r))
             }
@@ -376,26 +383,26 @@ r2size <- function(r, scope, sequence = FALSE) {
     )
 }
 
-r2dims <- function(r, scope) {
+r2dims <- function(r, scope, hoist) {
   if (is.call(r)) {
     as.character(r[[1]]) |>
       switch(
         dim = {
-          var <- scope_read_variable(as.character(r[[2L]]), scope)
+          var <- hoist$read_variable(as.character(r[[2L]]), scope)
           if (!inherits(var, Variable)) {
             stop("could not resolve dims: ", deparse1(r))
           }
           return(var@dims)
         },
         c = {
-          args <- lapply(r[-1], r2dims, scope)
+          args <- lapply(r[-1], r2dims, scope, hoist)
           dims <- unlist(args, recursive = FALSE)
           return(as.list(dims))
         },
         r <- list(r)
       )
   }
-  lapply(r, r2size, scope)
+  lapply(r, r2size, scope, hoist)
 }
 
 get_size_name <- function(var, axis = NULL, name = var@name, rank = var@rank) {
