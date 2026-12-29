@@ -69,6 +69,7 @@ new_hoist <- function(
     h$allocation_guard_at_point <- allocation_guard_at_point
 
     h$read_binding <- function(binding) {
+      binding <- possible_host_binding(binding)
       if (identical(binding$scope, scope_root(procedure))) {
         h$pending_reads <- c(h$pending_reads, list(binding))
         scope_record_host_reads(procedure, list(binding))
@@ -81,9 +82,6 @@ new_hoist <- function(
       var <- scope_read_variable(name, lookup)
       if (inherits(var, Variable)) {
         h$read_binding(scope_variable_binding(name, lookup))
-        if (!is.null(var@capture_storage)) {
-          h$read_binding(scope_variable_binding(name, scope_root(lookup)))
-        }
       }
       var
     }

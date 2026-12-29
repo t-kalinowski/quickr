@@ -282,7 +282,9 @@ check_closure_argument_timing <- function(call_info, proc) {
     }
     bindings <- call_info$arg_bindings[[nm]]
     for (name in names(bindings)) {
-      if (has_binding(proc$host_writes, bindings[[name]])) {
+      if (
+        has_binding(proc$host_writes, possible_host_binding(bindings[[name]]))
+      ) {
         stop(
           "local closure argument `",
           nm,

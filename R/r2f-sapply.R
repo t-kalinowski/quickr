@@ -157,7 +157,7 @@ compile_sapply_assignment <- function(
     # through forwarded formals and shadowed names retain their meaning.
     reuse_iterable <- !is.null(iterable_binding) &&
       !identical(iterable_value@name, out_target) &&
-      !has_binding(proc$host_writes, iterable_binding)
+      !has_binding(proc$host_writes, possible_host_binding(iterable_binding))
     if (reuse_iterable) {
       iterable_storage <- iterable_value
     } else {

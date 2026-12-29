@@ -350,3 +350,70 @@ test_that("a conditional local cannot bypass a nearer enclosing argument", {
     fixed = TRUE
   )
 })
+
+test_that("a forwarded capture can still read the enclosing binding", {
+  fn <- function(x, flag) {
+    declare(type(x = double(1)), type(flag = logical(1)))
+    change <- function() {
+      x <<- 5
+      1
+    }
+    add <- function(value) value + change()
+    forward <- function(value) add(value)
+    edit <- function() {
+      answer <- add(x)
+      if (flag) {
+        x <- 8
+      }
+      x <<- 2
+      again <- forward(x)
+      x <<- 9
+      c(answer, again, x)
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, list(2, TRUE), list(2, FALSE))
+})
+
+test_that("a call cannot force a compound argument before a captured write", {
+  fn <- function(x, flag) {
+    declare(type(x = double(1)), type(flag = logical(1)))
+    change <- function(value) {
+      x <<- 5
+      value
+    }
+    edit <- function() {
+      if (flag) {
+        x <- 8
+      }
+      change(x + 1)
+    }
+    edit()
+  }
+  expect_error(
+    quick(fn),
+    "which the callee may modify before forcing the argument",
+    fixed = TRUE
+  )
+})
+
+test_that("callbacks keep their input when a capture can still alias it", {
+  fn <- function(x, flag) {
+    declare(type(x = double(3)), type(flag = logical(1)))
+    change <- function(value) {
+      x[2L] <<- 9
+      value
+    }
+    edit <- function() {
+      if (flag) {
+        x[2L] <- 8
+      }
+      y <- sapply(x, change)
+      y
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, list(c(1, 2, 3), TRUE), list(c(1, 2, 3), FALSE))
+})
