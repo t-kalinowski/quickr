@@ -198,6 +198,16 @@ hoist_domain_operand <- function(x, hoist) {
 
 # Unlike hoist_unless_name(), this must also copy a bare variable.
 save_operand <- function(value, hoist) {
+  if (!is.null(value@section)) {
+    # Keep a section as a triplet, without creating an index vector.
+    bounds <- lapply(value@section, function(bound) {
+      if (is.numeric(bound@r) || bound@value@is_temporary) {
+        return(bound)
+      }
+      save_operand(bound, hoist)
+    })
+    return(subscript_section(bounds, value@value))
+  }
   saved <- materialize_via_hoist(
     value,
     mode = value@value@mode,

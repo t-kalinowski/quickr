@@ -166,3 +166,72 @@ test_that("qr.solve forces the tolerance between the matrix and right hand side"
   expect_quick_equal(fn, diag(c(2, 4)))
   expect_translation_snapshots(fn)
 })
+
+test_that("a subscript reads the array before computing the index or mask", {
+  fn <- function(x) {
+    declare(type(x = double(n)))
+    first <- function() {
+      x[1L] <<- 5
+      1L
+    }
+    positive <- function() {
+      x[1L] <<- 8
+      x > 0
+    }
+    c(x[first()], sum(x[positive()]))
+  }
+  expect_quick_identical(fn, c(2, -1, 3))
+  expect_translation_snapshots(fn)
+})
+
+test_that("a later index cannot change an earlier index or range", {
+  fn <- function(x, i) {
+    declare(type(x = double(3, 2)), type(i = integer(1)))
+    next_row <- function() {
+      i <<- i + 1L
+      1L
+    }
+    c(x[i, next_row()], sum(x[i:3L, next_row()]))
+  }
+  expect_quick_identical(fn, list(matrix(as.double(1:6), 3), 1L))
+  expect_translation_snapshots(fn)
+})
+
+test_that("range endpoints are evaluated once and in order", {
+  fn <- function(x, i) {
+    declare(type(x = double(3, 2)), type(i = integer(1)))
+    last <- function() {
+      i <<- 2L
+      3L
+    }
+    sum(x[i:last(), 1L])
+  }
+  expect_quick_identical(fn, list(matrix(as.double(1:6), 3), 1L))
+})
+
+test_that("dropping a singleton range keeps the index read before a later call", {
+  fn <- function(x, i) {
+    declare(type(x = double(3, 2)), type(i = integer(1)))
+    change <- function() {
+      i <<- 2L
+      1L
+    }
+    x[i:i, change()]
+  }
+  expect_quick_identical(fn, list(matrix(as.double(1:6), 3), 1L))
+})
+
+test_that("replacement uses the original array and earlier indices", {
+  fn <- function(x, i) {
+    declare(type(x = double(2, 2)), type(i = integer(1)))
+    change <- function() {
+      i <<- 2L
+      x[1L, 1L] <<- 8
+      2L
+    }
+    x[i, change()] <- 7
+    x
+  }
+  expect_quick_identical(fn, list(diag(c(2, 4)), 1L))
+  expect_translation_snapshots(fn)
+})

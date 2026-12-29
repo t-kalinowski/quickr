@@ -1,5 +1,9 @@
 # quickr (development version)
 
+- Subscripts now read the array and each index in order. For example,
+  `x[i, change()]` uses the previous row if `change()` reassigns `i`.
+  Replacement preserves the original array across writes in the indices.
+
 - `runif()` now reads the count and lower bound before a later argument
   can change them. This also preserves the number of random draws.
 

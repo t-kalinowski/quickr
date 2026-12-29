@@ -241,35 +241,31 @@ seq_like_r2f <- function(
 
   state <- switch(
     kind,
-    `:` = {
-      from <- r2f(info$from, scope, ...)
-      to <- r2f(info$to, scope, ...)
-      list(
-        from = from,
-        to = to,
-        by = Fortran(glue("sign(1, {to}-{from})"), Variable("integer")),
-        len_expr = len_expr,
-        omit_step = FALSE
-      )
-    },
+    `:` = ,
     seq = {
-      from <- r2f(info$from, scope, ...)
-      to <- r2f(info$to, scope, ...)
+      bounds <- list(info$from, info$to)
+      if (!is.null(info$by)) {
+        bounds[[3L]] <- info$by
+      }
+      values <- lower_operands_in_order(bounds, scope, ...)
+      from <- values[[1L]]
+      to <- values[[2L]]
       by <- if (is.null(info$by)) {
         Fortran(glue("sign(1, {to}-{from})"), Variable("integer"))
       } else {
-        r2f(info$by, scope, ...)
+        values[[3L]]
       }
 
       if (
-        from@value@mode != "integer" ||
-          to@value@mode != "integer" ||
-          by@value@mode != "integer"
+        kind == "seq" &&
+          (from@value@mode != "integer" ||
+            to@value@mode != "integer" ||
+            by@value@mode != "integer")
       ) {
         stop("non-integer seq()'s not implemented yet.")
       }
 
-      if (isTRUE(reversed)) {
+      if (kind == "seq" && isTRUE(reversed)) {
         if (!passes_as_scalar(from@value) || !passes_as_scalar(to@value)) {
           stop("seq() iterable bounds must be scalars")
         }
@@ -392,11 +388,11 @@ seq_like_r2f <- function(
         scope = scope
       )
     }
-    fr <- if (omit_step) {
-      glue("{start}:{end}")
-    } else {
-      glue("{start}:{end}:{step}")
+    bounds <- list(start, end)
+    if (!omit_step) {
+      bounds[[3L]] <- step
     }
+    return(subscript_section(bounds, val))
   } else {
     i <- scope_unique_var(scope, "integer")
     fr <- if (omit_step) {

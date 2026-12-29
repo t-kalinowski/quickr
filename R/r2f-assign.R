@@ -304,46 +304,33 @@ replacement_value_before_indices <- function(
   value
 }
 
+compile_subset_assignment <- function(args, scope, ..., hoist, target) {
+  stopifnot(is_call(subset <- args[[1L]], "["))
+  value <- r2f(args[[2L]], scope, ..., hoist = hoist)
+  indices <- hoist$capture()
+  lhs <- compile_subscript_lhs(
+    subset,
+    scope,
+    ...,
+    hoist = indices,
+    target = target
+  )
+  value <- replacement_value_before_indices(value, indices, hoist, scope)
+
+  # Subassignment cannot re-type the base variable any more than
+  # whole-variable reassignment can: x[1L] <- 2.5 would truncate an integer.
+  check_reassignment_narrowing(
+    as.character(subset[[2L]]),
+    lhs$target,
+    value@value
+  )
+  Fortran(str_flatten_lines(lhs$pre, glue("{lhs$lhs} = {value}"), lhs$post))
+}
+
 register_r2f_handler(
   "[<-",
-  function(args, scope = NULL, ..., hoist = NULL) {
-    # TODO: handle logical subsetting here, which must become a where a construct like:
-    #   x[lgl] <- val
-    # becomes
-    # where (lgl)
-    #   x = val
-    # end where
-    # ! but if {va} references {x}, it will only see the subset x, not the full {x}
-    # e.g.,
-    # sum(x) is not the same as `where lgl \n sum(x) \n end where`
-    # ditto for ifelse() ?
-    # e <- as.list(e)
-
-    stopifnot(is_call(target_call <- args[[1L]], "["))
-
-    value <- r2f(args[[2L]], scope, ..., hoist = hoist)
-    indices_hoist <- hoist$capture()
-    lhs <- compile_subscript_lhs(
-      target_call,
-      scope,
-      ...,
-      hoist = indices_hoist,
-      target = "local"
-    )
-    value <- replacement_value_before_indices(
-      value,
-      indices_hoist,
-      hoist,
-      scope
-    )
-
-    # Subassignment cannot re-type the base variable any more than
-    # whole-variable reassignment can: `x[1L] <- 2.5` on an integer `x`
-    # would silently truncate where R promotes `x` to double.
-    base_name <- as.character(target_call[[2L]])
-    check_reassignment_narrowing(base_name, get0(base_name, scope), value@value)
-
-    Fortran(str_flatten_lines(lhs$pre, glue("{lhs$lhs} = {value}")))
+  function(args, scope, ..., hoist = NULL) {
+    compile_subset_assignment(args, scope, ..., hoist = hoist, target = "local")
   }
 )
 
@@ -430,34 +417,7 @@ register_r2f_handler(
       stop("<<- is only supported inside local closures")
     }
 
-    stopifnot(is_call(target <- args[[1L]], "["))
-    subset_call <- target
-
-    base <- subset_call[[2L]]
-    if (!is.symbol(base)) {
-      stop("only superassignment to x[...] is supported")
-    }
-    name <- as.character(base)
-
-    host_var <- resolve_superassign_target(name, scope)
-
-    value <- r2f(args[[2L]], scope, ..., hoist = hoist)
-    indices_hoist <- hoist$capture()
-    lhs <- compile_subscript_lhs(
-      subset_call,
-      scope,
-      ...,
-      hoist = indices_hoist,
-      target = "host"
-    )
-    value <- replacement_value_before_indices(
-      value,
-      indices_hoist,
-      hoist,
-      scope
-    )
-    check_reassignment_narrowing(name, host_var, value@value)
-    Fortran(glue("{lhs$lhs} = {value}"))
+    compile_subset_assignment(args, scope, ..., hoist = hoist, target = "host")
   }
 )
 

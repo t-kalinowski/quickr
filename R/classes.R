@@ -187,6 +187,9 @@ Fortran := new_class(
     writes_to_dest = prop_bool,
     # A scalar expression broadcast to the dimensions in @value.
     scalar_fill = prop_bool,
+    # A triplet in an array designator has scalar bounds. Its spelling
+    # cannot be used as a standalone Fortran expression.
+    section = new_property(NULL | class_list),
 
     r = new_property(
       NULL | class_language | class_atomic | class_function,
