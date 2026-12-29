@@ -417,4 +417,5 @@ test_that("ifelse keeps the selector length across an earlier reassignment", {
     ifelse(mask, yes(), x)
   }
   expect_quick_identical(fn, list(3L, c(1, -2, 3)))
+  expect_translation_snapshots(fn)
 })

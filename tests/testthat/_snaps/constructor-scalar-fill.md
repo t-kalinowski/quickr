@@ -203,6 +203,120 @@
         return out_;
       }
 
+# a fill length is read before a call outside c
+
+    Code
+      fn
+    Output
+      function(n) {
+          declare(type(n = integer(1)))
+          change <- function() {
+            n <<- n - 1L
+            1
+          }
+          sum(c(integer(n + 1L), 1) + 1) + change()
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(n, out_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_double, c_int, c_null_char, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
+        ! args
+        integer(c_int), intent(in out) :: n
+        real(c_double), intent(out) :: out_
+      
+        ! locals
+        integer(c_ptrdiff_t) :: tmp1_
+        ! manifest end
+      
+      
+      
+        block
+          real(c_double) :: btmp1_
+          real(c_double) :: btmp2_
+      
+          if ((n + 1) < 0) then
+            call quickr_set_error_msg("invalid 'length' argument")
+            return
+          end if
+      btmp2_ = sum(([ (real(0_c_int, kind=c_double), tmp1_=1_c_ptrdiff_t, int((n + 1), kind=c_ptrdiff_t)), 1.0_c_double ] + 1.0_c_double))
+          call change(btmp1_)
+          out_ = (btmp2_ + btmp1_)
+        end block
+      
+        contains
+          subroutine change(res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            real(c_double), intent(out) :: res
+      
+            n = (n - 1_c_int)
+            res = 1.0_c_double
+          end subroutine
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        int* const n__,
+        double* const out___,
+        char* quickr_err_msg);
+      
+      SEXP fn_(SEXP _args) {
+        // n
+        _args = CDR(_args);
+        SEXP n = CAR(_args);
+        if (TYPEOF(n) != INTSXP) {
+          Rf_error("typeof(n) must be 'integer', not '%s'", Rf_type2char(TYPEOF(n)));
+        }
+        n = Rf_duplicate(n);
+        SETCAR(_args, n);
+        int* const n__ = INTEGER(n);
+        const R_xlen_t n__len_ = Rf_xlength(n);
+        
+        if (n__len_ != 1)
+          Rf_error("length(n) must be 1, not %0.f",
+                    (double)n__len_);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
+        fn(n__, out___, quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
 # nested logical fills broadcast into rank-three results
 
     Code
