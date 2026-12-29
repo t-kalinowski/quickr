@@ -248,9 +248,9 @@ register_r2f_handler(
 
     lower <- if (existing_binding) lower_r2f_operand_in_order else r2f
     value <- if (dest_supported_for_call(rhs)) {
-      lower(rhs, scope, ..., hoist = hoist, dest = var)
+      lower(rhs, scope, ..., hoist = hoist, use = "assignment", dest = var)
     } else {
-      lower(rhs, scope, ..., hoist = hoist)
+      lower(rhs, scope, ..., hoist = hoist, use = "assignment")
     }
 
     if (is.null(value@value)) {
@@ -314,7 +314,7 @@ replacement_value_before_indices <- function(
 
 compile_subset_assignment <- function(args, scope, ..., hoist, target) {
   stopifnot(is_call(subset <- args[[1L]], "["))
-  value <- r2f(args[[2L]], scope, ..., hoist = hoist)
+  value <- r2f(args[[2L]], scope, ..., hoist = hoist, use = "assignment")
   indices <- hoist$capture()
   lhs <- compile_subscript_lhs(
     subset,
@@ -404,7 +404,13 @@ register_r2f_handler(
 
     host_var <- resolve_superassign_target(name, scope)
 
-    value <- lower_r2f_operand_in_order(args[[2L]], scope, ..., hoist = hoist)
+    value <- lower_r2f_operand_in_order(
+      args[[2L]],
+      scope,
+      ...,
+      hoist = hoist,
+      use = "assignment"
+    )
     value <- prepare_reassignment(name, host_var, value, scope, hoist)
 
     Fortran(glue("{host_var@name} = {value}"))

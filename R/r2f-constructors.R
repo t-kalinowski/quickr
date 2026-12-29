@@ -200,12 +200,11 @@ r2f_handlers[["c"]] <- function(args, scope = NULL, ..., hoist = NULL) {
 }
 
 
-r2f_handlers[["rep.int"]] <- function(args, scope, ..., hoist = NULL) {
+r2f_handlers[["rep.int"]] <- function(args, scope, ..., hoist, request) {
   # This handler exists to support `x[rep.int(i, n)]` style subscripting. A
   # general rep.int() translation would need to preserve x's type/shape; until
   # implemented, fail fast outside `[` context to avoid silent semantic changes.
-  context <- r2f_iterable_context(list(...)$calls)
-  if (!identical(context, "[")) {
+  if (request$use != "index") {
     stop(
       "rep.int() is only supported when used as an index inside `x[...]`",
       call. = FALSE
@@ -278,15 +277,14 @@ r2f_handlers[["rep.int"]] <- function(args, scope, ..., hoist = NULL) {
 # reductions, ...) need a real array expression -- `numeric(2) + 1`
 # would otherwise contribute one element where its dims claim two -- so
 # materialize the fill into a hoisted temporary there.
-fill_constructor_value <- function(
-  literal,
-  mode,
-  args,
-  scope,
-  ...,
-  hoist,
-  use
-) {
+lower_zero_fill <- function(args, scope, ..., hoist, request) {
+  mode <- if (request$op == "numeric") "double" else request$op
+  literal <- switch(
+    mode,
+    logical = ".false.",
+    integer = "0_c_int",
+    double = "0.0_c_double"
+  )
   dims <- if (length(args)) r2dims(args, scope) else list(0L)
   var <- Variable(mode = mode, dims = dims)
   length_dim <- var@dims[[1L]]
@@ -307,8 +305,7 @@ fill_constructor_value <- function(
   if (passes_as_scalar(var)) {
     return(out)
   }
-  parent_call <- parent_call_name(list(...)$calls)
-  if (use == "fill" || parent_call %in% c("<-", "=", "<<-")) {
+  if (request$use %in% c("fill", "assignment")) {
     out@scalar_fill <- TRUE
     return(out)
   }
@@ -316,53 +313,10 @@ fill_constructor_value <- function(
 }
 
 register_r2f_handler(
-  "logical",
-  function(args, scope, ..., hoist = NULL, use = "value") {
-    fill_constructor_value(
-      ".false.",
-      "logical",
-      args,
-      scope,
-      ...,
-      use = use,
-      hoist = hoist
-    )
-  },
+  c("logical", "integer", "double", "numeric"),
+  lower_zero_fill,
   match_fun = FALSE
 )
-
-register_r2f_handler(
-  "integer",
-  function(args, scope, ..., hoist = NULL, use = "value") {
-    fill_constructor_value(
-      "0_c_int",
-      "integer",
-      args,
-      scope,
-      ...,
-      use = use,
-      hoist = hoist
-    )
-  },
-  match_fun = FALSE
-)
-
-register_r2f_handler(
-  c("double", "numeric"),
-  function(args, scope, ..., hoist = NULL, use = "value") {
-    fill_constructor_value(
-      "0.0_c_double",
-      "double",
-      args,
-      scope,
-      ...,
-      use = use,
-      hoist = hoist
-    )
-  },
-  match_fun = FALSE
-)
-
 
 register_r2f_handler(
   c("character", "raw"),
@@ -436,7 +390,7 @@ check_fill_source <- function(src, dims, constructor, scope, hoist) {
   )
 }
 
-r2f_handlers[["matrix"]] <- function(args, scope = NULL, ..., hoist = NULL) {
+r2f_handlers[["matrix"]] <- function(args, scope, ..., hoist, request) {
   margs <- matrix_call_args(args)
 
   src <- r2f(margs$data, scope, ..., hoist = hoist, use = "fill")
@@ -454,7 +408,7 @@ r2f_handlers[["matrix"]] <- function(args, scope = NULL, ..., hoist = NULL) {
   # The source length still needs its guards above, but no source storage.
   # Other consumers (sum(...), %*%, ...) need a real rank-2 array.
   if (passes_as_scalar(src@value) || src@scalar_fill) {
-    if (parent_call_name(list(...)$calls) %in% c("<-", "=", "<<-")) {
+    if (request$use == "assignment") {
       src@value <- out_val
       src@scalar_fill <- TRUE
       return(src)
@@ -466,7 +420,7 @@ r2f_handlers[["matrix"]] <- function(args, scope = NULL, ..., hoist = NULL) {
   reshape_vector_for_matrix(hoist_unless_name(src, hoist), rows, cols)
 }
 
-r2f_handlers[["array"]] <- function(args, scope = NULL, ..., hoist = NULL) {
+r2f_handlers[["array"]] <- function(args, scope, ..., hoist, request) {
   args$data %||% stop("array(data=) must be provided, cannot be NA")
   if (is.null(args$dim)) {
     stop("array(dim=) must be provided, cannot be NA")
@@ -566,7 +520,7 @@ r2f_handlers[["array"]] <- function(args, scope = NULL, ..., hoist = NULL) {
   if (
     data_scalar &&
       !passes_as_scalar(out@value) &&
-      !parent_call_name(list(...)$calls) %in% c("<-", "=", "<<-")
+      request$use != "assignment"
   ) {
     return(materialize_via_hoist(out, out@value@mode, target_dims, hoist))
   }

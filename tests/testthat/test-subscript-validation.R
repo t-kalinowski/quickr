@@ -209,11 +209,13 @@ test_that("literal in-range bounds emit no guard; bad literals error at compile 
   expect_translation_snapshots(fn) # pins the absence of a guard
   expect_quick_identical(fn, list(as.double(1:5)))
 
-  fbad <- function(x) {
-    declare(type(x = double(5)))
-    x[0:2]
+  for (index in alist(0:2, (0:2))) {
+    fbad <- eval(bquote(function(x) {
+      declare(type(x = double(5)))
+      x[.(index)]
+    }))
+    expect_error(quick(fbad), "bounds >= 1")
   }
-  expect_error(quick(fbad), "bounds >= 1")
 })
 
 test_that("non-singleton x[seq(a, b, by)] validates the step", {

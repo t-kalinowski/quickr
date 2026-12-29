@@ -30,7 +30,6 @@ lower_subscript_args <- function(
   idx_args,
   scope,
   ...,
-  calls = character(),
   hoist,
   drop = FALSE,
   target_scope = NULL
@@ -39,7 +38,7 @@ lower_subscript_args <- function(
   lower <- function(i, h) {
     if (i == 0L) {
       value <- if (is.null(target_scope)) {
-        r2f(base, scope, ..., calls = calls, hoist = h)
+        r2f(base, scope, ..., hoist = h)
       } else {
         var <- h$read_variable(as.character(base), target_scope)
         Fortran(var@name, var)
@@ -48,7 +47,7 @@ lower_subscript_args <- function(
     } else if (is_missing(idxs[[i]])) {
       value <- Fortran(":")
     } else {
-      value <- r2f(idxs[[i]], scope, ..., calls = "[", hoist = h)
+      value <- r2f(idxs[[i]], scope, ..., hoist = h, use = "index")
       # A singleton section drops to its first index on reads. Use the
       # translated bound here, before a later index can change it.
       if (drop && !is.null(value@section) && passes_as_scalar(value@value)) {

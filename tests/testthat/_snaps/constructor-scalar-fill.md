@@ -32,7 +32,7 @@
           call quickr_set_error_msg("invalid 'length' argument")
           return
         end if
-        out_ = sum(([ (real((0_c_int), kind=c_double), tmp1_=1_c_ptrdiff_t, int(n, kind=c_ptrdiff_t)), 1.0_c_double ] + 1.0_c_double))
+        out_ = sum(([ (real(0_c_int, kind=c_double), tmp1_=1_c_ptrdiff_t, int(n, kind=c_ptrdiff_t)), 1.0_c_double ] + 1.0_c_double))
       
         contains
           subroutine quickr_set_error_msg(msg)
@@ -1133,22 +1133,20 @@
       
         contains
           subroutine reset(res)
-            use iso_c_binding, only: c_double
+            use iso_c_binding, only: c_double, c_ptrdiff_t
             implicit none
       
             real(c_double), intent(out) :: res
       
-            block
-              real(c_double), allocatable :: btmp1_(:)
-      
-              allocate(btmp1_(n))
-              if (n < 0) then
-                call quickr_set_error_msg("invalid 'length' argument")
-                return
-              end if
-              btmp1_ = 0.0_c_double
-              out = (btmp1_)
-            end block
+            if (n < 0) then
+              call quickr_set_error_msg("invalid 'length' argument")
+              return
+            end if
+            if (allocated(out)) then
+              if (size(out, 1, kind=c_ptrdiff_t) /= (n)) deallocate(out)
+            end if
+            if (.not. allocated(out)) allocate(out(n))
+            out = 0.0_c_double
             res = 1.0_c_double
           end subroutine
           subroutine measure(res)

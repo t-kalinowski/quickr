@@ -1,5 +1,10 @@
 # quickr (development version)
 
+- Parentheses preserve the role of an index, including in
+  `x[(rep.int(i, n))]`. Grouped ranges get the same checks as bare
+  ranges. Pure nested selections such as `ifelse(x > 0, x, -x) + 1`
+  can avoid allocating an intermediate array.
+
 - Local closures can resize captured arrays with deferred dimensions
   using `out <<- numeric(n)` or `out <<- matrix(sum(out), n, 2L)`.
   The old contents and dimensions stay available while evaluating the fill.

@@ -111,11 +111,11 @@ match_handler_call <- function(call, callable, handler) {
   if (typeof(fun) == "closure") match.call(fun, call) else call
 }
 
-invoke_handler <- function(handler, ..., use) {
+invoke_handler <- function(handler, ..., request) {
   # A request belongs to this operand. Only handlers that declare it
   # receive it, so forwarding ... cannot pass it on to a child.
-  if (use != "value" && "use" %in% names(formals(handler))) {
-    return(run_handler(handler, ..., use = use))
+  if ("request" %in% names(formals(handler))) {
+    return(run_handler(handler, ..., request = request))
   }
   run_handler(handler, ...)
 }

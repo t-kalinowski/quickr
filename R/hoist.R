@@ -190,15 +190,6 @@ hoist_unless_name <- function(x, hoist, hoist_literals = FALSE) {
   )
 }
 
-# Name of the call one frame above the current handler ("" at top level).
-# Materialization decisions branch on it: a fill constructor or
-# matrix(scalar, ...) may stay a scalar only where the parent broadcasts,
-# spreads, or pads it.
-# Used by: r2f-constructors.R
-parent_call_name <- function(calls) {
-  if (length(calls) >= 2L) calls[[length(calls) - 1L]] else ""
-}
-
 # Scalar literal optimizations can make enclosing arithmetic constant too.
 # Keep those operands at runtime. Preserve the array hoists in lazy branches
 # without adding array allocations to ordinary arithmetic.

@@ -63,8 +63,13 @@ r2f_handlers[["stop"]] <- function(args, scope = NULL, ...) {
   Fortran(str_flatten_lines(quickr_error_fortran_lines(msg, scope = scope)))
 }
 
-r2f_handlers[["("]] <- function(args, scope, ..., use = "value") {
-  x <- r2f(args[[1L]], scope, ..., use = use)
+r2f_handlers[["("]] <- function(args, scope, ..., request) {
+  x <- r2f(args[[1L]], scope, ..., use = request$use)
+  # A fill is consumed directly. Sections and DO ranges are syntax
+  # inside a designator or a loop header.
+  if (x@scalar_fill || !is.null(x@section) || request$use == "loop") {
+    return(x)
+  }
   # Grouping changes only precedence. Keep the expression's representation
   # and any write to the caller's destination.
   S7_data(x) <- paste0("(", x, ")")

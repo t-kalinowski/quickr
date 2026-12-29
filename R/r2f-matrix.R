@@ -360,8 +360,8 @@ bind_piece_expr <- function(value, common, is_scalar, context, direction) {
 # assemble the pieces. Only the orientation differs; rbind builds the
 # transpose and flips it at the end so the array constructor still fills
 # column-major.
-compile_bind <- function(args, scope, ..., hoist = NULL) {
-  direction <- last(list(...)$calls)
+compile_bind <- function(args, scope, ..., hoist, request) {
+  direction <- request$op
   context <- paste0(direction, "()")
 
   if (!is.null(args$deparse.level) && !is_missing(args$deparse.level)) {

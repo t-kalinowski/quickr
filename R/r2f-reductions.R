@@ -43,10 +43,10 @@ is_declared_len1 <- function(f) {
 
 register_r2f_handler(
   c("max", "min", "sum", "prod"),
-  function(args, scope, ..., hoist) {
+  function(args, scope, ..., hoist, request) {
     args <- normalize_reduction_args(args)
 
-    call_name <- last(list(...)$calls)
+    call_name <- request$op
     if (length(args) == 0L && call_name %in% c("sum", "prod")) {
       return(
         if (call_name == "sum") {
@@ -72,7 +72,7 @@ register_r2f_handler(
         arg,
         scope,
         mask_hoist,
-        list(..., hoist = arg_hoist)
+        arg_hoist
       )
       hoisted_mask <- mask_hoist$get_hoisted()
       mask_condition <- if (!is.null(hoisted_mask)) {
@@ -252,10 +252,10 @@ register_r2f_handler(
 
 register_r2f_handler(
   c("any", "all"),
-  function(args, scope, ..., hoist) {
+  function(args, scope, ..., hoist, request) {
     args <- normalize_reduction_args(args)
 
-    call_name <- last(list(...)$calls)
+    call_name <- request$op
     intrinsic <- switch(
       call_name,
       any = "any",
@@ -275,7 +275,7 @@ register_r2f_handler(
         arg,
         scope,
         mask_hoist,
-        list(..., hoist = arg_hoist)
+        arg_hoist
       )
 
       if (!identical(x@value@mode, "logical")) {
@@ -383,9 +383,9 @@ register_r2f_handler(
 
 
 r2f_handlers[["which.max"]] <- r2f_handlers[["which.min"]] <-
-  function(args, scope = NULL, hoist = NULL, ...) {
+  function(args, scope, ..., hoist, request) {
     stopifnot(length(args) == 1)
-    call_name <- last(list(...)$calls)
+    call_name <- request$op
     x <- r2f(args[[1L]], scope, hoist = hoist, ...)
     stopifnot(
       "Values passed to which.max()/which.min() must be 1d arrays" = x@value@rank ==

@@ -544,7 +544,9 @@ Validate dynamic indices and mask shapes before entering compiled code.
 
 In `x[i, j]`, quickr reads `x`, then `i`, then `j`. This includes the
 bounds of ranges such as `i:k`. In `x[rep.int(i, times)]`, quickr reads
-the scalar index `i` once before evaluating `times`.
+the scalar index `i` once before evaluating `times`. Parentheses preserve
+the index in `x[(rep.int(i, times))]` and `x[(i:k)]`. The same checks
+apply to grouped and ungrouped ranges.
 
 For a replacement, the right-hand side runs first. If `j` calls a function
 that modifies `x`, the replacement still updates the array read before

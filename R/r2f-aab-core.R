@@ -5,7 +5,6 @@ r2f <- function(
   e,
   scope = NULL,
   ...,
-  calls = character(),
   hoist,
   use = "value",
   position = "value"
@@ -47,8 +46,7 @@ r2f <- function(
           as.list(e)[-1L],
           scope,
           ...,
-          use = use,
-          calls = c(calls, as.character(callable)),
+          request = list(op = as.character(callable), use = use),
           hoist = hoist
         )
       }
