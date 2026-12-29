@@ -1902,7 +1902,7 @@
       
       
         !$omp parallel do
-        do tmp1_ = 1_c_int, 1_c_int
+        do tmp1_ = 1, 1_c_int
           call closure1_(tmp1_, out)
           if (quickr_err_msg(1) /= c_null_char) then
           !$omp cancel do

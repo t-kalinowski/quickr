@@ -52,16 +52,6 @@ r2f_expression_is_pure <- function(e, scope) {
   all(vapply(as.list(e)[-1L], r2f_expression_is_pure, logical(1L), scope))
 }
 
-# Booleanizing a bind(c) logical preserves its storage shape. Use that storage
-# when proving dimensions, before the selector becomes a temporary array.
-ifelse_shape_operand <- function(x) {
-  if (isTRUE(x@logical_booleanized) && !is.null(x@value@name)) {
-    Fortran(x@value@name, x@value)
-  } else {
-    x
-  }
-}
-
 ifelse_branch_shape_is_known <- function(branch, mask, scope) {
   if (
     passes_as_scalar(branch@value) ||
@@ -69,8 +59,8 @@ ifelse_branch_shape_is_known <- function(branch, mask, scope) {
   ) {
     return(TRUE)
   }
-  branch <- ifelse_shape_operand(branch)
-  mask <- ifelse_shape_operand(mask)
+  branch <- shape_operand(branch)
+  mask <- shape_operand(mask)
   all(vapply(
     seq_len(mask@value@rank),
     function(axis) {
@@ -108,8 +98,8 @@ check_ifelse_branch_shape <- function(branch, mask, hoist, scope) {
   if (branch@value@rank != mask@value@rank) {
     stop(ifelse_branch_shape_msg, call. = FALSE)
   }
-  branch <- ifelse_shape_operand(branch)
-  mask <- ifelse_shape_operand(mask)
+  branch <- shape_operand(branch)
+  mask <- shape_operand(mask)
   for (axis in seq_len(mask@value@rank)) {
     guard_conformable_dims(
       dim_or_one(branch, axis),

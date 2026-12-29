@@ -44,7 +44,7 @@
         end if
         out = 0.0_c_double
       
-        do tmp1_ = 1_c_int, x__len_
+        do tmp1_ = 1, size(out)
           call f(tmp1_, out(tmp1_))
       
         end do
@@ -162,7 +162,7 @@
           return
         end if
         out = .false.
-        do tmp1_ = 1_c_int, x__len_
+        do tmp1_ = 1, size(out)
           call closure1_(tmp1_, out(tmp1_))
       
         end do
@@ -293,7 +293,7 @@
           return
         end if
         out = 0_c_int
-        do tmp1_ = 1_c_int, x__len_
+        do tmp1_ = 1, size(out)
           call closure1_(tmp1_, out(tmp1_))
       
         end do
@@ -407,7 +407,7 @@
       
       
         out = 0.0_c_double
-        do tmp1_ = 1_c_int, x__dim_2_
+        do tmp1_ = 1, size(x, 2)
           call closure1_(tmp1_, out(:, tmp1_))
           if (quickr_err_msg(1) /= c_null_char) return
         end do
@@ -542,7 +542,7 @@
       
       
         out = .false.
-        do tmp1_ = 1_c_int, x__dim_2_
+        do tmp1_ = 1, size(x, 2)
           call closure1_(tmp1_, out(:, tmp1_))
           if (quickr_err_msg(1) /= c_null_char) return
         end do
@@ -691,7 +691,7 @@
       
       
         out = 0.0_c_double
-        do tmp1_ = 1_c_int, k
+        do tmp1_ = 1, k
           call closure1_(tmp1_, out(:, :, tmp1_))
           if (quickr_err_msg(1) /= c_null_char) return
         end do
@@ -854,7 +854,7 @@
           integer(c_int) :: btmp1_(3)
       
           btmp1_ = shape(x)
-          do tmp1_ = 1_c_int, x__dim_3_
+          do tmp1_ = 1, btmp1_(3_c_int)
             call closure1_(tmp1_, out(:, :, tmp1_))
             if (quickr_err_msg(1) /= c_null_char) return
           end do
@@ -1007,7 +1007,7 @@
           integer(c_int) :: btmp1_(4)
       
           btmp1_ = shape(x)
-          do tmp1_ = 1_c_int, x__dim_4_
+          do tmp1_ = 1, btmp1_(4_c_int)
             call closure1_(tmp1_, out(:, :, :, tmp1_))
             if (quickr_err_msg(1) /= c_null_char) return
           end do
@@ -1160,7 +1160,7 @@
       
       
         out = 0.0_c_double
-        do tmp1_ = 1_c_int, k
+        do tmp1_ = 1, k
           call closure1_(tmp1_, out(:, :, :, tmp1_))
           if (quickr_err_msg(1) /= c_null_char) return
         end do
@@ -1315,7 +1315,7 @@
       
       
         out = 0.0_c_double
-        do tmp1_ = 1_c_int, 12_c_int
+        do tmp1_ = 1, size(out)
           call closure1_(tmp1_, out(tmp1_))
       
         end do
@@ -1432,7 +1432,7 @@
           real(c_double), allocatable :: btmp1_(:, :)
       
           allocate(btmp1_(size(out, 1, kind=c_ptrdiff_t), size(out, 2, kind=c_ptrdiff_t)))
-          do tmp1_ = 1_c_int, x__dim_2_
+          do tmp1_ = 1, size(out, 2)
             call closure1_(tmp1_, btmp1_(:, tmp1_))
             if (quickr_err_msg(1) /= c_null_char) return
           end do

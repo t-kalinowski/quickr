@@ -629,6 +629,11 @@ with `backwards <- function(i) x[length(x) - i + 1L]`, both
 `x <- sapply(seq_along(x), backwards)` and
 `x <- sapply(seq_along(x), function(i) backwards(i))` reverse `x`.
 
+The loop in `sapply(seq_along(x), f)` uses the length of the allocated
+array. Changing the variable used to declare that length leaves the
+iteration count unchanged. A local function named `seq_along` or
+`seq_len` supplies values like any other local function.
+
 A local closure can be used in different result positions. For example,
 `positive <- function(x) x > 0` can supply both a local logical value and
 a logical vector returned by `sapply(x, positive)`. quickr generates separate
