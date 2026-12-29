@@ -8,50 +8,6 @@ ifelse_branch_shape_msg <- paste0(
   "R-style recycling is not supported"
 )
 
-# Conservative classifier for expressions whose evaluation timing is not
-# observable. It lets ifelse() keep safe branches inline and local closures
-# accept actual values without pretending to implement R promise semantics.
-r2f_pure_operators <- c(
-  "(",
-  "!",
-  "&",
-  "|",
-  "<",
-  "<=",
-  ">",
-  ">=",
-  "==",
-  "!=",
-  "+",
-  "-",
-  "*",
-  "abs"
-)
-
-r2f_expression_is_pure <- function(e, scope) {
-  if (is.null(e) || identical(e, quote(NULL))) {
-    return(TRUE)
-  }
-  if (is.symbol(e)) {
-    var <- get0(as.character(e), scope)
-    return(!inherits(var, Variable) || is.null(var@optional_dummy))
-  }
-  if (is.atomic(e)) {
-    return(TRUE)
-  }
-  if (!is.call(e) || !is.symbol(e[[1L]])) {
-    return(FALSE)
-  }
-  op <- as.character(e[[1L]])
-  if (!op %in% r2f_pure_operators) {
-    return(FALSE)
-  }
-  if (inherits(get0(op, scope), LocalClosure)) {
-    return(FALSE)
-  }
-  all(vapply(as.list(e)[-1L], r2f_expression_is_pure, logical(1L), scope))
-}
-
 ifelse_branch_shape_is_known <- function(branch, mask, scope) {
   if (
     passes_as_scalar(branch@value) ||

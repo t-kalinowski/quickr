@@ -235,45 +235,31 @@ closure_formal_vars <- function(args_f, formal_names) {
   formal_vars
 }
 
-# These additional expressions are safe to evaluate before entering a local
-# procedure. Domain-sensitive operations need a local proof; unknown calls,
-# subscripts, RNG, optional arguments, and emitted runtime guards stay excluded.
-closure_argument_is_pure <- function(e, scope) {
-  if (!is.call(e)) {
-    return(r2f_expression_is_pure(e, scope))
+# Supplied arguments can use additional intrinsics. The shared expression
+# walk checks their children too, including any shadowed abs() inside sqrt().
+allow_closure_argument_call <- function(op, args, facts, scope) {
+  if (facts$kind == "reduction") {
+    return(length(args) > 0L)
   }
-  if (!is.symbol(e[[1L]])) {
+  if (!length(args) %in% facts$arity) {
     return(FALSE)
   }
-  op <- as.character(e[[1L]])
-  if (inherits(get0(op, scope), LocalClosure)) {
-    return(FALSE)
-  }
-  args <- as.list(e)[-1L]
-  allowed <- op %in%
-    r2f_pure_operators ||
-    (op == "/" && length(args) == 2L) ||
-    (op %in%
-      c("length", "floor", "ceiling", "trunc", "as.double") &&
-      length(args) == 1L) ||
-    (op %in% c("sum", "prod") && length(args) > 0L)
-
-  if (op == "sqrt" && length(args) == 1L) {
+  if (op == "sqrt") {
     value <- unwrap_parens(args[[1L]])
-    allowed <- (is.numeric(value) &&
-      length(value) == 1L &&
-      is.finite(value) &&
-      value >= 0) ||
-      (is_call(value, "abs") &&
-        length(value) == 2L &&
-        !inherits(get0("abs", scope), LocalClosure))
-  } else if (op %in% c("nrow", "ncol") && length(args) == 1L) {
+    return(
+      (is.numeric(value) &&
+        length(value) == 1L &&
+        is.finite(value) &&
+        value >= 0) ||
+        (is_call(value, "abs") && length(value) == 2L)
+    )
+  }
+  if (op %in% c("nrow", "ncol")) {
     value <- unwrap_parens(args[[1L]])
     var <- if (is.symbol(value)) get0(as.character(value), scope) else NULL
-    allowed <- inherits(var, Variable) && var@rank >= 2L
+    return(inherits(var, Variable) && var@rank >= 2L)
   }
-
-  allowed && all(map_lgl(args, closure_argument_is_pure, scope = scope))
+  op %in% c("/", "length", "floor", "ceiling", "trunc", "as.double")
 }
 
 check_closure_argument_timing <- function(call_info, proc) {
@@ -409,12 +395,8 @@ match_closure_call_args <- function(
   pure_args <- map_lgl(present_names, function(nm) {
     # Supplied arguments belong to the caller. Defaults belong to the callee
     # and can refer to its other formals, so do not extend their lowering here.
-    classify <- if (nm %in% supplied_names) {
-      closure_argument_is_pure
-    } else {
-      r2f_expression_is_pure
-    }
-    classify(args_expr[[nm]], args_scopes[[nm]])
+    allow <- if (nm %in% supplied_names) allow_closure_argument_call
+    r2f_expression_is_pure(args_expr[[nm]], args_scopes[[nm]], allow)
   })
   promise_error <- paste0(
     closure_name,

@@ -16,13 +16,6 @@ r2f <- function(
   fortran <- switch(
     typeof(e),
     language = {
-      if (hoist$defer_errors) {
-        arity_error <- lazy_builtin_arity_error(e, scope, recursive = FALSE)
-        if (!is.null(arity_error)) {
-          stop(arity_error, call. = FALSE)
-        }
-      }
-
       # A local closure takes precedence over a registered handler.
       # Keep its original call as the source. Builtins retain the matched
       # call so later dimension inference sees the normalized arguments.
@@ -40,6 +33,9 @@ r2f <- function(
         )
       } else {
         handler <- get_r2f_handler(callable)
+        if (hoist$defer_errors && is.symbol(e[[1L]])) {
+          check_lazy_builtin_arity(as.character(callable), length(e) - 1L)
+        }
         e <- match_handler_call(e, callable, handler)
         invoke_handler(
           handler,
