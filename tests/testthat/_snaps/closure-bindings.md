@@ -747,6 +747,130 @@
         return out_;
       }
 
+# a host write and a single read leave the local shape independent
+
+    Code
+      fn
+    Output
+      function(x) {
+          declare(type(x = double(3)))
+          edit <- function() {
+            for (i in 1L:2L) {
+              x[i] <<- 9
+              x <- 1
+            }
+            x
+          }
+          once <- function() {
+            for (i in seq_len(1L)) {
+              x <- sum(x)
+            }
+            x
+          }
+          value <- edit()
+          total <- once()
+          list(x, value, total)
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, value, total) bind(c)
+        use iso_c_binding, only: c_double
+        implicit none
+      
+        ! manifest start
+        ! args
+        real(c_double), intent(in out) :: x(3)
+        real(c_double), intent(out) :: value
+        real(c_double), intent(out) :: total
+        ! manifest end
+      
+      
+      
+      
+        call edit(value)
+      
+        call once(total)
+      
+        contains
+          subroutine edit(res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            real(c_double), intent(out) :: res
+            integer(c_int) :: i
+            integer(c_int) :: ctmp1_
+            real(c_double) :: x__local_
+      
+            do ctmp1_ = 1_c_int, 2_c_int, sign(1, 2_c_int-1_c_int)
+              i = ctmp1_
+              x(i) = 9.0_c_double
+              x__local_ = 1.0_c_double
+            end do
+            res = x__local_
+          end subroutine
+          subroutine once(res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            real(c_double), intent(out) :: res
+            integer(c_int) :: i
+            integer(c_int) :: ctmp1_
+            real(c_double) :: x__local_
+      
+            do ctmp1_ = 1, 1_c_int
+              i = ctmp1_
+              x__local_ = sum(x)
+            end do
+            res = x__local_
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        double* const x__,
+        double* const value__,
+        double* const total__);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        x = Rf_duplicate(x);
+        SETCAR(_args, x);
+        double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        if (x__len_ != 3)
+          Rf_error("length(x) must be 3, not %0.f",
+                    (double)x__len_);
+        const R_xlen_t value__len_ = (1);
+        SEXP value = PROTECT(Rf_allocVector(REALSXP, value__len_));
+        double* value__ = REAL(value);
+        const R_xlen_t total__len_ = (1);
+        SEXP total = PROTECT(Rf_allocVector(REALSXP, total__len_));
+        double* total__ = REAL(total);
+        
+        fn(x__, value__, total__);
+        
+        SEXP _ans = PROTECT(Rf_allocVector(VECSXP, 3));
+        SET_VECTOR_ELT(_ans, 0, x);
+        SET_VECTOR_ELT(_ans, 1, value);
+        SET_VECTOR_ELT(_ans, 2, total);
+        UNPROTECT(3);
+        return _ans;
+      }
+
 # a capture follows host updates until the first local assignment
 
     Code

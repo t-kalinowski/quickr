@@ -29,11 +29,22 @@ control_flow_locals <- function(stmts, incoming, scope) {
       return(intersect(yes, no))
     }
 
-    if (op %in% c("<-", "=", "for")) {
-      must_run <- op == "for" &&
-        for_body_must_run(expr, scope, incoming, names(first))
+    if (op %in% c("<-", "=", "<<-", "for")) {
+      if (op == "for") {
+        paths <- for_body_paths(expr, scope, incoming, names(first))
+      }
       current <- visit(expr[[3L]], bound)
       lhs <- expr[[2L]]
+      if (op == "<<-") {
+        # Only the indices and RHS use ordinary lookup. The base always
+        # names the enclosing binding, even after a local write.
+        if (is_call(lhs, "[")) {
+          for (i in seq_along(lhs)[-c(1L, 2L)]) {
+            visit(lhs[[i]], current)
+          }
+        }
+        return(current)
+      }
       if (is_call(lhs, "[")) {
         visit(lhs, current)
         lhs <- lhs[[2L]]
@@ -51,8 +62,11 @@ control_flow_locals <- function(stmts, incoming, scope) {
       # The iterable runs once, before the first iteration.
       before <- length(reads)
       after <- visit(expr[[4L]], current)
-      if (must_run) {
+      if (paths$through) {
         bound <- after
+      }
+      if (!paths$repeats) {
+        return(bound)
       }
     } else {
       before <- length(reads)
@@ -79,31 +93,33 @@ control_flow_locals <- function(stmts, incoming, scope) {
   first[intersect(names(first), copies)]
 }
 
-# Only carry definite assignments past a loop when we know the body
-# runs through. Local functions in this procedure have yet to be lowered,
-# so a previously assigned name cannot be assumed to be a builtin here.
-for_body_must_run <- function(loop, scope, incoming, assigned) {
-  if (
-    any(all.names(loop[[3L]]) %in% assigned) ||
-      any(c("break", "next") %in% all.names(loop[[4L]]))
-  ) {
-    return(FALSE)
+# A loop can establish a local on every path to the next statement.
+# A separate question is whether a read can see a previous iteration.
+for_body_paths <- function(loop, scope, incoming, assigned) {
+  # Local functions in this procedure have yet to be lowered.
+  if (any(all.names(loop[[3L]]) %in% assigned)) {
+    return(list(through = FALSE, repeats = TRUE))
   }
   .[source, reverse, kind] <- resolve_for_source(loop[[3L]], scope)
-  if (kind %in% c(":", "seq")) {
-    return(TRUE)
+  range <- kind %in% c(":", "seq")
+  n <- if (range) {
+    seq_like_parse(kind, as.list(source)[-1L], scope)$len_expr
+  } else if (kind == "seq_len") {
+    unwrap_parens(source[[2L]])
+  } else {
+    # A named array and seq_along() over it have the same length.
+    if (kind == "seq_along") {
+      source <- unwrap_parens(source[[2L]])
+    }
+    var <- if (is.symbol(source)) incoming[[as.character(source)]]
+    if (!is.null(var) && !is.null(var@mode)) known_dims_product(var@dims)
   }
-  if (kind != "values" && length(source) == 2L) {
-    source <- unwrap_parens(source[[2L]])
-  }
-  if (kind == "seq_len") {
-    return(is_scalar_integerish(source) && source > 0L)
-  }
-  # A named array and seq_along() over that array have the same length.
-  var <- if (is.symbol(source)) incoming[[as.character(source)]]
-  !is.null(var) &&
-    !is.null(var@mode) &&
-    isTRUE(known_dims_product(var@dims) > 0)
+  known <- is_scalar_integerish(n)
+  list(
+    through = (range || (known && n > 0L)) &&
+      !any(c("break", "next") %in% all.names(loop[[4L]])),
+    repeats = !known || n > 1L
+  )
 }
 
 # A host can change through a superassignment or a local procedure call.
@@ -127,7 +143,10 @@ bind_captures <- function(stmts, copies, scope) {
   # Insert backwards so statement numbers and directives stay valid.
   for (name in rev(names(copies))) {
     if (capture_can_change(stmts, copies[[name]], scope)) {
-      host <- scope_root(scope)[[name]]
+      # Validate the lexical owner before introducing the local. A nearer
+      # argument can hide root storage with the same R name.
+      binding <- scope_variable_binding(name, scope)
+      host <- binding$scope[[binding$name]]
       local <- make_shadow_fortran_name(scope, host@name)
       storage <- make_shadow_fortran_name(scope, host@name, "__copy_")
       scope_reserve_fortran_name(scope, storage)
