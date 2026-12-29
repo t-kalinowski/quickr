@@ -1,5 +1,14 @@
 skip_on_cran()
 
+test_that("c spreads a grouped fill once before promotion", {
+  fn <- function(n) {
+    declare(type(n = integer(1)))
+    sum(c((integer(n)), 1) + 1)
+  }
+  expect_quick_identical(fn, 3L, 0L)
+  expect_translation_snapshots(fn)
+})
+
 test_that("nested zero fills retain types, shapes, and length errors", {
   before <- loaded_dll_paths()
   withr::defer(cleanup_new_quick_dlls(before))

@@ -63,8 +63,8 @@ r2f_handlers[["stop"]] <- function(args, scope = NULL, ...) {
   Fortran(str_flatten_lines(quickr_error_fortran_lines(msg, scope = scope)))
 }
 
-r2f_handlers[["("]] <- function(args, scope, ...) {
-  x <- r2f(args[[1L]], scope, ...)
+r2f_handlers[["("]] <- function(args, scope, ..., use = "value") {
+  x <- r2f(args[[1L]], scope, ..., use = use)
   # Grouping changes only precedence. Keep the expression's representation
   # and any write to the caller's destination.
   S7_data(x) <- paste0("(", x, ")")
