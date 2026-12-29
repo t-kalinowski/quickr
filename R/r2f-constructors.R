@@ -113,7 +113,10 @@ r2f_handlers[["c"]] <- function(args, scope = NULL, ..., hoist = NULL) {
 
     # The repeated scalar is a literal. Only its count needs to survive
     # later writes. Size expressions already use the emitted names.
-    for (name in all.vars(x@value@dims[[1L]])) {
+    for (name in dimension_symbols(
+      x@value@dims[[1L]],
+      include_storage = TRUE
+    )) {
       h$read_binding(scope_fortran_binding(name, scope))
     }
     len <- dims2f(x@value@dims, scope)
@@ -451,10 +454,6 @@ r2f_handlers[["matrix"]] <- function(args, scope = NULL, ..., hoist = NULL) {
   # The source length still needs its guards above, but no source storage.
   # Other consumers (sum(...), %*%, ...) need a real rank-2 array.
   if (passes_as_scalar(src@value) || src@scalar_fill) {
-    # Superassignment relies on an array RHS to resize captured storage.
-    if (src@scalar_fill && parent_call_name(list(...)$calls) == "<<-") {
-      return(materialize_via_hoist(src, src@value@mode, dims, hoist))
-    }
     if (parent_call_name(list(...)$calls) %in% c("<-", "=", "<<-")) {
       src@value <- out_val
       src@scalar_fill <- TRUE
@@ -494,10 +493,6 @@ r2f_handlers[["array"]] <- function(args, scope = NULL, ..., hoist = NULL) {
     scalar_target <- !nzchar(dims_f) && length(target_dims) == 1L
     if (out@scalar_fill) {
       check_fill_source(out, target_dims, "array()", scope, hoist)
-      # Keep array assignment's resizing semantics for captured storage.
-      if (parent_call_name(list(...)$calls) == "<<-") {
-        return(materialize_via_hoist(out, out@value@mode, target_dims, hoist))
-      }
       # Recycling a uniform fill only changes its shape. Keep the scalar
       # until the consumer either fills its destination or materializes it.
       data_scalar <- TRUE
