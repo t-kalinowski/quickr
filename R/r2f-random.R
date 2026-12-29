@@ -40,5 +40,7 @@ r2f_handlers[["runif"]] <- function(args, scope, ..., hoist = NULL) {
     fortran <- glue("[({get1rand}, {tmp_i}=1, {dims2f(dims, scope)})]")
   }
 
+  # The wrapper manages RNG state, but the draw itself is still inline.
+  hoist$pending_rng <- TRUE
   Fortran(fortran, var)
 }

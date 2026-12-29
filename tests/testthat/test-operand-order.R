@@ -1,0 +1,80 @@
+skip_on_cran()
+
+test_that("arithmetic reads a binding before a later call replaces it", {
+  fn <- function(x) {
+    declare(type(x = double(1)))
+    change <- function() {
+      x <<- 5
+      1
+    }
+    x + change()
+  }
+  expect_quick_identical(fn, 2, -3)
+  expect_translation_snapshots(fn)
+})
+
+test_that("a compound array operand survives a nested write", {
+  fn <- function(x) {
+    declare(type(x = double(n)))
+    change <- function() {
+      x[1L] <<- 7
+      2
+    }
+    later <- function() change()
+    (x + 1) * later() + x
+  }
+  expect_quick_identical(fn, c(1, 2, 3), 4)
+  expect_translation_snapshots(fn)
+})
+
+test_that("an ordered read follows a forwarded argument binding", {
+  fn <- function(x) {
+    declare(type(x = double(1)))
+    change <- function() {
+      x <<- 5
+      1
+    }
+    add <- function(value) value + change()
+    add(x)
+  }
+  expect_quick_identical(fn, 2)
+})
+
+test_that("logical and repeated operands keep their values at each read", {
+  fn <- function(x) {
+    declare(type(x = logical(1)))
+    change <- function() {
+      x <<- !x
+      TRUE
+    }
+    c(x, change(), x, change(), x)
+  }
+  expect_quick_identical(fn, TRUE, FALSE)
+})
+
+test_that("a transposed operand is read before the other matrix is computed", {
+  fn <- function(x) {
+    declare(type(x = double(2, 2)))
+    change <- function() {
+      x[1L, 1L] <<- 9
+      x
+    }
+    t(x) %*% change()
+  }
+  expect_quick_identical(fn, matrix(c(1, 2, 3, 4), 2))
+  expect_translation_snapshots(fn)
+})
+
+test_that("a stored operand and an unrelated array stay in place", {
+  fn <- function(x, y) {
+    declare(type(x = double(n)), type(y = double(n)))
+    twice <- function(v) v * 2
+    change <- function() {
+      x[1L] <<- 9
+      1
+    }
+    twice(x) + y + change()
+  }
+  expect_quick_identical(fn, list(c(4, 3), c(2, 1)))
+  expect_translation_snapshots(fn)
+})

@@ -77,7 +77,7 @@ scope_unique_var <- function(scope, ...) {
     }
   }
 
-  var <- Variable(..., name = name)
+  var <- Variable(..., name = name, is_temporary = TRUE)
   scope[[name]] <- var
   state$registry$generated <- union(state$registry$generated, name)
   var

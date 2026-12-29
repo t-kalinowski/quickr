@@ -107,12 +107,11 @@ lower_loop_body <- function(body, scope, ..., parallel) {
     state$openmp <- list(private = character())
     on.exit(state$openmp <- parent)
   }
-  before <- length(state$host_writes)
-  code <- compile_statement(body, scope, ...)
+  result <- scope_capture_writes(scope, compile_statement(body, scope, ...))
   list(
-    code = code,
+    code = result$value,
     private = state$openmp$private,
-    writes = utils::tail(state$host_writes, length(state$host_writes) - before)
+    writes = result$writes
   )
 }
 

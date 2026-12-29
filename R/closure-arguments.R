@@ -480,8 +480,7 @@ match_closure_call_args <- function(
       args_scopes[[nm]],
       ...,
       hoist = hoist,
-      reject_runtime_guard = TRUE,
-      runtime_guard_message = promise_error
+      guard_error = promise_error
     )
   })
   names(args_f) <- formal_names
