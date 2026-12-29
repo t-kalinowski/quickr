@@ -502,6 +502,9 @@
         ! args
         real(c_double), intent(in out) :: x
         real(c_double), intent(out) :: out_
+      
+        ! targets
+        target :: x
         ! manifest end
       
       
@@ -513,7 +516,7 @@
             use iso_c_binding, only: c_double
             implicit none
       
-            real(c_double), intent(in) :: value
+            real(c_double), target :: value
             real(c_double), intent(out) :: res
       
             x = 8.0_c_double

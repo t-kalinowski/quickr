@@ -362,15 +362,34 @@ closure_declarations <- function(
   } else {
     setNames(list(proc_scope[[res_name]]), res_name)
   }
+  # A bare argument can see a write to the host through another name.
+  # Declare both sides as targets. INTENT(IN) would let a compiler reuse
+  # the argument's value from before the write, including after forwarding.
+  aliases <- character()
+  writes <- scope_state(proc_scope)$host_writes
+  for (name in names(vars_formals)) {
+    binding <- vars_formals[[name]]@argument_binding
+    if (is.null(binding)) {
+      next
+    }
+    host <- possible_host_binding(binding)
+    if (has_binding(writes, host)) {
+      aliases[[name]] <- host$scope[[host$name]]@name
+    }
+  }
+
   dummy_args <- c(vars_formals, out_arg)
   decls <- c(
     map_chr(names(dummy_args), function(name) {
       intent <- if (identical(name, res_name)) {
         "intent(out)"
-      } else if (name %in% optional_args) {
-        "intent(in), optional"
+      } else if (name %in% names(aliases)) {
+        "target"
       } else {
         "intent(in)"
+      }
+      if (name %in% optional_args) {
+        intent <- paste0(intent, ", optional")
       }
       emit_decl_line(
         dummy_args[[name]],
@@ -384,6 +403,7 @@ closure_declarations <- function(
   list(
     args = c(map_chr(vars_formals, \(var) var@name), res_name),
     vars = c(dummy_args, locals),
+    targets = unname(aliases),
     code = decls,
     local_bindings = unlist(lapply(locals, \(var) var@r_name))
   )
@@ -404,7 +424,7 @@ closure_definition <- function(decls, body_code, targets) {
 
   list(
     signature = str_flatten_commas(decls$args),
-    targets = targets,
+    targets = c(targets, decls$targets),
     body = str_flatten_lines(
       indent(str_flatten_lines(use_iso, "implicit none"), 2),
       "",

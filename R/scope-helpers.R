@@ -93,7 +93,13 @@ storage_dimension_view <- function(var) {
     ) {
       dim
     } else {
-      call("quickr_storage_dim", var@name, as.integer(axis), dim)
+      query <- call("quickr_storage_dim", var@name, as.integer(axis), dim)
+      # The statement associates this pointer before using its extent.
+      # Keep that timing with the inquiry as other shapes inherit it.
+      if (!is.null(var@capture_storage) && var@capture_storage@deferred) {
+        query$at_use <- TRUE
+      }
+      query
     }
   })
   var
@@ -126,9 +132,9 @@ scope_read_variable <- function(name, scope, var = get0(name, scope)) {
           list(variable = name, axis = axis)
         })
       }
-      # Keep the host dimensions for declarations on procedure entry.
-      # A call can ask for the actual storage once the pointer is bound.
-      if (!is.null(var@capture_storage)) {
+      # A fixed capture and its private copy always have the same shape.
+      # A resizable capture must use the pointer associated at this read.
+      if (!is.null(var@capture_storage) && !var@capture_storage@deferred) {
         return(var)
       }
       if (

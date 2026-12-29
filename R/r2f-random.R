@@ -6,7 +6,7 @@
 r2f_handlers[["runif"]] <- function(args, scope, ..., hoist = NULL) {
   scope_mark_uses_rng(scope)
 
-  dims <- r2dims(args$n, scope)
+  dims <- r2dims(args$n, scope, hoist)
   var <- Variable("double", dims)
   count <- if (!passes_as_scalar(var)) dims2f(dims, scope)
 

@@ -701,7 +701,17 @@ inside the closure gives 9 when `flag` is true and 8 when it is false.
 The enclosing `x` is 8 in both cases. If `x` is a local array declared
 with `type(x = double(NA))` in the enclosing function, a call that resizes
 `x` also changes the length seen by the closure until it makes its own
-local copy.
+local copy. If `x` starts with three elements, `x[1L] <- 1` followed by
+`x <<- c(10, 20)` leaves the local length at three. Both
+`length(double(length(x)))` and `saved <- double(length(x))` followed by
+`length(saved)` give three. Without the local edit both give two.
+
+The right side of an assignment runs before the local binding changes.
+For example, let `change <- function(value) { x <<- 5; value }`. If
+`x <- change(x)` is the first local assignment to `x`, the bare argument
+still refers to the enclosing variable when `change` reads it. The result
+is 5. If an earlier assignment made `x` local, the call reads that local
+value instead.
 
 When a local call or an `sapply()` callback reads its destination, quickr
 keeps the old value available until the result is complete. For example,

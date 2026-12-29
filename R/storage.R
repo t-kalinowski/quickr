@@ -8,6 +8,20 @@ block_tmp_allocatable_threshold <- 16L
 
 subroutine_local_allocatable_threshold_bytes <- 256L * 1024L
 
+# A capture's pointer is valid after the operand has been evaluated.
+# A local copy or a compound dimension can carry the same constraint.
+needs_local_extent <- function(dims) {
+  for (dim in dims) {
+    if (!is.call(dim)) {
+      next
+    }
+    if (isTRUE(dim$at_use) || needs_local_extent(as.list(dim)[-1L])) {
+      return(TRUE)
+    }
+  }
+  FALSE
+}
+
 var_element_count <- function(var) {
   stopifnot(inherits(var, Variable))
   dims <- var@dims
@@ -120,10 +134,64 @@ block_tmp_allocation_lines <- function(vars, scope) {
   unlist(allocs, use.names = FALSE)
 }
 
+# Fortran allocates a deferred local on whole-array assignment. Scalar
+# fills and writers that populate an array in place need storage first.
+allocate_to_shape <- function(target, shape, hoist, scope) {
+  dims <- vapply(
+    shape,
+    function(dim) {
+      if (is_scalar_na(dim) || !dim_guard_spellable(dim, scope)) {
+        stop(
+          "a deferred local fill requires known result extents",
+          call. = FALSE
+        )
+      }
+      expr <- dims2f(list(dim), scope)
+      # A storage inquiry such as length(out) must run before deallocation.
+      if (target@name %in% dimension_symbols(dim, include_storage = TRUE)) {
+        return(as.character(materialize_via_hoist(
+          expr,
+          "integer",
+          NULL,
+          hoist,
+          integer_kind = "c_ptrdiff_t"
+        )))
+      }
+      if (nzchar(expr)) expr else "1"
+    },
+    character(1L)
+  )
+  mismatches <- vapply(
+    seq_along(dims),
+    function(axis) {
+      glue("size({target@name}, {axis}, kind=c_ptrdiff_t) /= ({dims[[axis]]})")
+    },
+    character(1L)
+  )
+  condition <- paste(mismatches, collapse = " .or. ")
+  hoist$emit(glue(
+    "
+    if (allocated({target@name})) then
+      if ({condition}) deallocate({target@name})
+    end if
+    if (.not. allocated({target@name})) allocate({target@name}({str_flatten_commas(dims)}))
+    "
+  ))
+}
+
+# A named result cannot use a conditional capture's size on entry.
+# The first writer can run more than once, with a new shape each time.
+prepare_local_output <- function(target, scope, hoist) {
+  if (!target@modified && needs_local_extent(target@dims)) {
+    allocate_to_shape(target, target@dims, hoist, scope)
+  }
+}
+
 # The first writer can defer a dynamic local's allocation until after its
 # input guards. Any later matrix writer must also ensure storage before
 # checking its shape, since an earlier write may have been skipped.
 prepare_local_storage <- function(dest, scope, hoist, first_writer_allocates) {
+  prepare_local_output(dest, scope, hoist)
   if (first_writer_allocates) {
     dest@allocate_at_write <- scope_kind(scope) == "subroutine" &&
       !dest@is_external &&

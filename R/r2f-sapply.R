@@ -160,12 +160,9 @@ compile_sapply_assignment <- function(
       !has_binding(proc$host_writes, possible_host_binding(iterable_binding))
     if (reuse_iterable) {
       iterable_storage <- iterable_value
-    } else if (
-      !is.null(iterable_value@capture_storage) &&
-        iterable_value@capture_storage@deferred
-    ) {
-      # A call can resize the input after this procedure's declarations.
-      # Let array assignment allocate the snapshot at its actual extent.
+    } else if (needs_local_extent(iterable_value@dims)) {
+      # Snapshot the current input inside the statement. Array assignment
+      # supplies the shape and the block releases it after the last call.
       iterable_storage <- hoist$declare_tmp(
         mode = iterable_value@mode,
         dims = rep(list(NA_integer_), iterable_value@rank)

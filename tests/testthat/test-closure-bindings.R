@@ -515,6 +515,26 @@ test_that("a whole-array write checks the current extent of a capture", {
   expect_quick_identical(fn, TRUE, FALSE)
 })
 
+test_that("a call reads its argument before the destination becomes local", {
+  fn <- function(x, flag) {
+    declare(type(x = double(1)), type(flag = logical(1)))
+    change <- function(value) {
+      x <<- 5
+      value
+    }
+    edit <- function() {
+      if (flag) {
+        x <- change(x)
+      }
+      x <<- 9
+      x
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, list(2, TRUE), list(2, FALSE))
+})
+
 test_that("calls size their output from the current local after a resize", {
   fn <- function(flag) {
     declare(type(flag = logical(1)), type(x = double(NA)))
@@ -529,6 +549,57 @@ test_that("calls size their output from the current local after a resize", {
       x <- inc(x)
       x <- (inc(x))
       sum(x) + length(x)
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, TRUE, FALSE)
+})
+
+test_that("constructors use the current length of a conditional capture", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)), type(x = double(NA)))
+    x <- c(1, 2, 3)
+    change <- function(value) {
+      x[2L] <<- 9
+      value
+    }
+    edit <- function() {
+      if (flag) {
+        x[1L] <- 1
+      }
+      x <<- c(10, 20)
+      saved <- double(length(x))
+      diagonal <- diag(length(x))
+      mapped <- sapply(x, change)
+      c(
+        length(saved),
+        length(double(length(x))),
+        nrow(diagonal),
+        length(mapped),
+        sum(mapped)
+      )
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, TRUE, FALSE)
+})
+
+test_that("a named call result keeps its size after a capture changes", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)), type(x = double(NA)))
+    x <- c(1, 2, 3)
+    inc <- function(v) v + 1
+    edit <- function() {
+      if (flag) {
+        x[1L] <- 5
+      }
+      x <<- c(10, 20)
+      first <- inc(x)
+      second <- (inc(x))
+      x <<- c(1, 2, 3, 4)
+      c(sum(first), sum(second), length(double(length(first))))
     }
     edit()
   }
