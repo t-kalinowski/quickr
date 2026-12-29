@@ -531,9 +531,10 @@ lower_short_circuit_operator <- function(
   scope,
   ...,
   hoist = NULL,
+  request,
   defer_andor_error = FALSE
 ) {
-  op <- last(list(...)$calls)
+  op <- request$op
   stopifnot(length(args) == 2L, op %in% c("&&", "||"))
   has_assignment <- vapply(args, has_current_scope_assignment, logical(1L))
   if (any(has_assignment)) {

@@ -544,7 +544,9 @@ Validate dynamic indices and mask shapes before entering compiled code.
 
 In `x[i, j]`, quickr reads `x`, then `i`, then `j`. This includes the
 bounds of ranges such as `i:k`. In `x[rep.int(i, times)]`, quickr reads
-the scalar index `i` once before evaluating `times`.
+the scalar index `i` once before evaluating `times`. Parentheses preserve
+the index in `x[(rep.int(i, times))]` and `x[(i:k)]`. The same checks
+apply to grouped and ungrouped ranges.
 
 For a replacement, the right-hand side runs first. If `j` calls a function
 that modifies `x`, the replacement still updates the array read before
@@ -688,8 +690,8 @@ sizes its result using the mask from before the call.
 Selected values are captured before later operands can change the selector or
 branch inputs. For example, `ifelse(TRUE, x, 0) + change_x()` uses the value of
 `x` before `change_x()` runs. Pure selections with proven matching shapes avoid
-temporary masks and extra scans; a selection used directly as an assignment or
-return value also avoids a result temporary.
+temporary masks and extra scans. They can stay inline in larger expressions
+such as `ifelse(x > 0, x, -x) + 1` when no later operand changes an input.
 
 Differences include:
 

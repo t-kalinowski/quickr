@@ -185,18 +185,8 @@ hoist_unless_name <- function(x, hoist, hoist_literals = FALSE) {
     mode = x@value@mode,
     dims = x@value@dims,
     hoist = hoist,
-    logical_as_int = logical_as_int(x@value) &&
-      !isTRUE(x@logical_booleanized)
+    logical_as_int = x@logical_as_int
   )
-}
-
-# Name of the call one frame above the current handler ("" at top level).
-# Materialization decisions branch on it: a fill constructor or
-# matrix(scalar, ...) may stay a scalar only where the parent broadcasts,
-# spreads, or pads it.
-# Used by: r2f-constructors.R
-parent_call_name <- function(calls) {
-  if (length(calls) >= 2L) calls[[length(calls) - 1L]] else ""
 }
 
 # Scalar literal optimizations can make enclosing arithmetic constant too.
@@ -228,7 +218,7 @@ save_operand <- function(value, hoist) {
     dims = value@value@dims,
     hoist = hoist,
     integer_kind = value@value@integer_kind,
-    logical_as_int = logical_as_int(value@value) && !value@logical_booleanized
+    logical_as_int = value@logical_as_int
   )
   saved@value@input_shape <- value@value@input_shape
   saved

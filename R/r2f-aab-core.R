@@ -5,7 +5,6 @@ r2f <- function(
   e,
   scope = NULL,
   ...,
-  calls = character(),
   hoist,
   use = "value",
   position = "value"
@@ -43,12 +42,12 @@ r2f <- function(
         handler <- get_r2f_handler(callable)
         e <- match_handler_call(e, callable, handler)
         invoke_handler(
-          handler,
+          callable,
           as.list(e)[-1L],
           scope,
           ...,
+          handler = handler,
           use = use,
-          calls = c(calls, as.character(callable)),
           hoist = hoist
         )
       }

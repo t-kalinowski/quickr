@@ -22,7 +22,7 @@
         block
           real(c_double) :: btmp1_(4)
       
-          btmp1_ = (0.0_c_double)
+          btmp1_ = 0.0_c_double
           out_ = sum(btmp1_)
         end block
       end subroutine

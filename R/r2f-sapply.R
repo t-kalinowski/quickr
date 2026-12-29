@@ -74,11 +74,11 @@ compile_sapply_assignment <- function(
   if (index_iterable) {
     # Use the translated range for the loop. The dimension expression
     # describes the result shape and may refer to a reassigned variable.
-    bounds <- r2f(seq_call_unwrapped, scope, calls = "for", hoist = hoist)
+    bounds <- r2f(seq_call, scope, hoist = hoist, use = "loop")
     iterable_len_expr <- value_length_expr(bounds@value)
     element_mode <- "integer"
   } else {
-    iterable_val <- r2f(seq_call, scope, calls = "sapply", hoist = hoist)
+    iterable_val <- r2f(seq_call, scope, hoist = hoist)
     if (is.null(iterable_val@value) || is.null(iterable_val@value@mode)) {
       stop("sapply() iterable must have a value")
     }

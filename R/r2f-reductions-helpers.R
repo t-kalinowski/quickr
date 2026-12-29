@@ -30,22 +30,10 @@ create_mask_hoist <- function() {
   environment()
 }
 
-# Lower one reduction argument under a fresh mask hoister. Nested
-# reductions (e.g. sum(x * as.double(any(x[m] > 1)))) can thread an
-# existing hoist_mask through `...`; each reduction context installs
-# exactly one mask hoister, so the inherited one is dropped rather than
-# forwarded -- forwarding both would hand the `[` handler two hoist_mask
-# arguments. A conflicting second mask within the same context is a
-# clean compile error.
-# Used by: r2f-reductions.R (max/min/sum/prod and any/all)
-lower_masked_reduction_arg <- function(arg, scope, mask_hoist, dots) {
-  x <- r2f(
-    arg,
-    scope,
-    calls = dots$calls,
-    hoist = dots$hoist,
-    hoist_mask = mask_hoist$try_set
-  )
+# A nested reduction owns its mask. Passing just this operand's hoist
+# avoids inheriting a second mask from the enclosing reduction.
+lower_masked_reduction_arg <- function(arg, scope, mask_hoist, hoist) {
+  x <- r2f(arg, scope, hoist = hoist, hoist_mask = mask_hoist$try_set)
   if (mask_hoist$has_conflict()) {
     stop(
       "reduction expressions only support a single logical mask",

@@ -106,3 +106,63 @@
         return out_;
       }
 
+# grouping preserves index syntax on reads and replacements
+
+    Code
+      fn
+    Output
+      function(x) {
+          declare(type(x = double(4)))
+          x[(1L:2L)] <- x[(rep.int(3L, 2L))]
+          x
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x) bind(c)
+        use iso_c_binding, only: c_double, c_int
+        implicit none
+      
+        ! manifest start
+        ! args
+        real(c_double), intent(in out) :: x(4)
+      
+        ! locals
+        integer(c_int) :: tmp1_
+        ! manifest end
+      
+      
+        x(1_c_int:2_c_int:sign(1, 2_c_int-1_c_int)) = x(([(3_c_int, tmp1_=1, int(2_c_int, kind=c_int))]))
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(double* const x__);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        x = Rf_duplicate(x);
+        SETCAR(_args, x);
+        double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        if (x__len_ != 4)
+          Rf_error("length(x) must be 4, not %0.f",
+                    (double)x__len_);
+        
+        fn(x__);
+        
+        return x;
+      }
+

@@ -93,13 +93,6 @@ test_that("defer schedules cleanup code on exit", {
 })
 
 test_that("iterable helpers cover edge cases", {
-  expect_null(quickr:::r2f_iterable_context(NULL))
-  expect_null(quickr:::r2f_iterable_context(character()))
-  expect_null(quickr:::r2f_iterable_context("seq"))
-  expect_null(quickr:::r2f_iterable_context(c("foo", "seq")))
-  expect_identical(quickr:::r2f_iterable_context(c("[", "seq")), "[")
-  expect_identical(quickr:::r2f_iterable_context(c("for", "seq")), "for")
-
   var_na <- quickr:::Variable("double", list(NA_integer_))
   expect_identical(quickr:::value_length_expr(var_na), NA_integer_)
 

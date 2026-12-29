@@ -14,8 +14,7 @@ assignment_dispatch_call_target <- function(
   target_callable <- target[[1L]]
   stopifnot(is.symbol(target_callable))
   name <- as.symbol(paste0(as.character(target_callable), assign_op))
-  handler <- get_r2f_handler(name)
-  handler(args, scope, ..., hoist = hoist)
+  invoke_handler(name, args, scope, ..., hoist = hoist)
 }
 
 assignment_extract_fallthrough <- function(rhs) {
@@ -248,9 +247,9 @@ register_r2f_handler(
 
     lower <- if (existing_binding) lower_r2f_operand_in_order else r2f
     value <- if (dest_supported_for_call(rhs)) {
-      lower(rhs, scope, ..., hoist = hoist, dest = var)
+      lower(rhs, scope, ..., hoist = hoist, use = "assignment", dest = var)
     } else {
-      lower(rhs, scope, ..., hoist = hoist)
+      lower(rhs, scope, ..., hoist = hoist, use = "assignment")
     }
 
     if (is.null(value@value)) {
@@ -267,10 +266,7 @@ register_r2f_handler(
     }
     if (!existing_binding) {
       var@input_shape <- value@value@input_shape
-      # An integer-backed logical expression such as rev(x) retains its
-      # representation. A logical read of the same input has been converted.
-      var@logical_as_int <- logical_as_int(value@value) &&
-        !value@logical_booleanized
+      var@logical_as_int <- value@logical_as_int
       var@r <- value@r
     } else {
       value <- prepare_reassignment(name, var, value, scope, hoist)
@@ -304,8 +300,7 @@ replacement_value_before_indices <- function(
       mode = value@value@mode,
       dims = dims,
       hoist = hoist,
-      logical_as_int = logical_as_int(value@value) &&
-        !isTRUE(value@logical_booleanized)
+      logical_as_int = value@logical_as_int
     )
     indices_hoist$replay_into(hoist)
   }
@@ -314,7 +309,7 @@ replacement_value_before_indices <- function(
 
 compile_subset_assignment <- function(args, scope, ..., hoist, target) {
   stopifnot(is_call(subset <- args[[1L]], "["))
-  value <- r2f(args[[2L]], scope, ..., hoist = hoist)
+  value <- r2f(args[[2L]], scope, ..., hoist = hoist, use = "assignment")
   indices <- hoist$capture()
   lhs <- compile_subscript_lhs(
     subset,
@@ -404,7 +399,13 @@ register_r2f_handler(
 
     host_var <- resolve_superassign_target(name, scope)
 
-    value <- lower_r2f_operand_in_order(args[[2L]], scope, ..., hoist = hoist)
+    value <- lower_r2f_operand_in_order(
+      args[[2L]],
+      scope,
+      ...,
+      hoist = hoist,
+      use = "assignment"
+    )
     value <- prepare_reassignment(name, host_var, value, scope, hoist)
 
     Fortran(glue("{host_var@name} = {value}"))

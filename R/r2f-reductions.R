@@ -43,10 +43,10 @@ is_declared_len1 <- function(f) {
 
 register_r2f_handler(
   c("max", "min", "sum", "prod"),
-  function(args, scope, ..., hoist) {
+  function(args, scope, ..., hoist, request) {
     args <- normalize_reduction_args(args)
 
-    call_name <- last(list(...)$calls)
+    call_name <- request$op
     if (length(args) == 0L && call_name %in% c("sum", "prod")) {
       return(
         if (call_name == "sum") {
@@ -72,7 +72,7 @@ register_r2f_handler(
         arg,
         scope,
         mask_hoist,
-        list(..., hoist = arg_hoist)
+        arg_hoist
       )
       hoisted_mask <- mask_hoist$get_hoisted()
       mask_condition <- if (!is.null(hoisted_mask)) {
@@ -252,10 +252,10 @@ register_r2f_handler(
 
 register_r2f_handler(
   c("any", "all"),
-  function(args, scope, ..., hoist) {
+  function(args, scope, ..., hoist, request) {
     args <- normalize_reduction_args(args)
 
-    call_name <- last(list(...)$calls)
+    call_name <- request$op
     intrinsic <- switch(
       call_name,
       any = "any",
@@ -275,7 +275,7 @@ register_r2f_handler(
         arg,
         scope,
         mask_hoist,
-        list(..., hoist = arg_hoist)
+        arg_hoist
       )
 
       if (!identical(x@value@mode, "logical")) {
@@ -383,9 +383,9 @@ register_r2f_handler(
 
 
 r2f_handlers[["which.max"]] <- r2f_handlers[["which.min"]] <-
-  function(args, scope = NULL, hoist = NULL, ...) {
+  function(args, scope, ..., hoist, request) {
     stopifnot(length(args) == 1)
-    call_name <- last(list(...)$calls)
+    call_name <- request$op
     x <- r2f(args[[1L]], scope, hoist = hoist, ...)
     stopifnot(
       "Values passed to which.max()/which.min() must be 1d arrays" = x@value@rank ==
@@ -418,9 +418,6 @@ r2f_handlers[["which.max"]] <- r2f_handlers[["which.min"]] <-
       #
       has_var_name <- inherits(x@value, Variable) && !is.null(x@value@name)
       use_lgl_storage <- has_var_name && !logical_as_int(x@value)
-      int_backed_expr <-
-        logical_as_int(x@value) &&
-        !isTRUE(x@logical_booleanized)
 
       # Prefer searching the underlying integer storage directly when available
       # (external logical arrays are passed as integer(0/1)). If the input is an
@@ -428,7 +425,7 @@ r2f_handlers[["which.max"]] <- r2f_handlers[["which.min"]] <-
       # casting.
       haystack <- if (has_var_name) {
         x@value@name
-      } else if (int_backed_expr) {
+      } else if (x@logical_as_int) {
         as.character(x)
       } else {
         glue("merge(1_c_int, 0_c_int, {x})")

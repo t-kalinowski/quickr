@@ -5,10 +5,10 @@
 # --- Local Helpers ---
 
 # Keep the handler in a namespace binding so coverage can instrument it.
-lower_unary_intrinsic <- function(args, scope, ..., hoist = NULL) {
+lower_unary_intrinsic <- function(args, scope, ..., hoist, request) {
   stopifnot(length(args) == 1L)
   arg <- r2f(args[[1L]], scope, ..., hoist = hoist)
-  intrinsic <- last(list(...)$calls)
+  intrinsic <- request$op
   if (intrinsic %in% c("asin", "acos", "sqrt", "exp", "log")) {
     # Derived constants can fold to domain errors or overflow. Evaluate
     # at runtime both here and inside a branch that may not run.

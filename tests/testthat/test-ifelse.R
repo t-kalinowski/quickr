@@ -92,6 +92,16 @@ test_that("ifelse reuses shared input shapes without selection temporaries", {
   expect_false(grepl("where (", code, fixed = TRUE))
 })
 
+test_that("a nested pure selection stays inline without conflicting writes", {
+  fn <- function(x) {
+    declare(type(x = double(n)))
+    ifelse(x > 0, x, -x) + 1
+  }
+  expect_quick_identical(fn, c(-3, 0, 4))
+  expect_no_match(as.character(r2f(fn)), "allocate(", fixed = TRUE)
+  expect_translation_snapshots(fn)
+})
+
 test_that("inline ifelse preserves computed selectors, modes, and matrix shape", {
   computed <- function(x) {
     declare(type(x = double(3)))
