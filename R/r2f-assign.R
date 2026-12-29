@@ -36,12 +36,6 @@ assignment_extract_fallthrough <- function(rhs) {
   NULL
 }
 
-assignment_is_local_closure_call <- function(rhs, scope) {
-  is.call(rhs) &&
-    is.symbol(rhs[[1L]]) &&
-    inherits(scope[[as.character(rhs[[1L]])]], LocalClosure)
-}
-
 # Array RHS assignments allocate deferred locals automatically in Fortran.
 # A scalar fill has only shape metadata, so allocate its requested shape
 # explicitly, retaining existing storage when the extents already match.
@@ -133,10 +127,14 @@ register_r2f_handler(
     }
 
     # Local closure call: `x <- f(...)` where `f <- function(...) ...` in scope.
-    if (assignment_is_local_closure_call(rhs, scope)) {
+    closure <- if (is.call(rhs) && is.symbol(rhs[[1L]])) {
+      resolve_local_closure(rhs[[1L]], scope)
+    }
+    if (!is.null(closure)) {
       out <- compile_closure_call_assignment(
         name,
         rhs,
+        closure,
         scope,
         ...,
         hoist = hoist
