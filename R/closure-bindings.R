@@ -248,8 +248,8 @@ read_capture <- function(var, scope, hoist) {
   associate <- glue(
     "if (.not. allocated({storage@name})) {var@name} => {storage@host}"
   )
-  if (scope_in_openmp(scope)) {
-    register_openmp_capture_read(scope, var@name, associate)
+  if (openmp_shares_captures(scope)) {
+    register_openmp_capture_read(scope, var@r_name, associate)
   } else {
     hoist$emit(associate)
   }
@@ -283,7 +283,7 @@ local_write <- function(var, code, scope) {
   if (is.null(var@capture_storage)) {
     return(code)
   }
-  if (scope_in_openmp(scope)) {
+  if (openmp_shares_captures(scope)) {
     flag <- register_openmp_capture_write(scope, var)
     return(str_flatten_lines(glue("{flag} = .true."), code))
   }

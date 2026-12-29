@@ -9,6 +9,9 @@
   A first overwrite such as `for (i in seq_len(1L)) x <- 1` or
   `repeat { x <- 1; break }` can still create a scalar local when the
   enclosing `x` is an array.
+  A parallel loop with one known iteration sees host writes that precede
+  the first local edit. If the loop can repeat, quickr rejects writes to
+  both the enclosing array and its conditional local copy in the same loop.
 
 - After a change to `n`, `x <- (step())` and `sum(step())` now use the
   stored length of `x` when `step <- function() x + 1` and `x` was

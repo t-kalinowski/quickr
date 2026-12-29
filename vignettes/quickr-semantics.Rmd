@@ -644,6 +644,15 @@ Inside a closure, `x[i] <<- 9` followed by `y[i] <<- x[i]` in the same
 iteration stores 9 in `y[i]` when `x` refers to the enclosing array.
 If a prior local assignment created a copy, the read uses that copy.
 
+For a loop known to run once, `x[1L] <<- 9` followed by
+`x[1L] <- x[1L] + 1` makes the first local value 10 when `x` still
+refers to the enclosing array. The enclosing value stays at 9.
+If the loop may run more than once, quickr rejects writes to both
+the enclosing array and a local copy that the loop may create.
+The first local edit copies the whole array, so a write to a different
+element in another iteration can change the result. Use a serial loop
+or create the local copy before the parallel loop.
+
 An `sapply()` callback can also initialize and update its own local accumulator:
 
 ```{r}

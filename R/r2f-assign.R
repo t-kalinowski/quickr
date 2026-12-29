@@ -109,7 +109,7 @@ assignment_output <- function(target, scope, hoist, proc, arguments = list()) {
 # needs its existing shape, and parallel workers share one association.
 assign_local_value <- function(target, value, scope, fill = FALSE) {
   storage <- target@capture_storage
-  if (!is.null(storage) && !fill && !scope_in_openmp(scope)) {
+  if (!is.null(storage) && !fill && !openmp_shares_captures(scope)) {
     return(glue(
       "{storage@name} = {value}
        {target@name} => {storage@name}"
