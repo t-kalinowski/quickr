@@ -42,6 +42,32 @@ test_that("a parallel loop keeps private storage only after a local write", {
   expect_quick_identical(fn, TRUE, FALSE)
 })
 
+test_that("parallel reads see same-iteration host writes until a local edit", {
+  fn <- function(local) {
+    declare(type(local = logical(1)), type(x = double(NA)))
+    x <- c(1, 2, 3)
+    y <- double(3)
+    edit <- function() {
+      if (local) {
+        x[1L] <- 4
+      }
+      declare(parallel())
+      for (i in seq_len(3L)) {
+        x[i] <<- 9
+        y[i] <<- x[i]
+      }
+      for (j in seq_len(2L)) {
+        x[1L] <- x[1L] + 1
+      }
+      sum(y)
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  skip_if_no_openmp()
+  expect_quick_identical(fn, FALSE, TRUE)
+})
+
 test_that("declare(parallel()) and declare(omp()) parallelize loops", {
   skip_if_no_openmp()
 

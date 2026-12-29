@@ -15,13 +15,21 @@ register_openmp_private <- function(scope, name) {
   invisible()
 }
 
-# No worker may copy a whole array or switch its shared pointer. Prepare
-# the local once, then reduce whether any iteration actually wrote to it.
-# If none did and there was no earlier write, keep following the host.
-register_openmp_capture <- function(scope, var) {
+# A worker must see writes to the host during its iteration. Prepare the
+# shared pointer once before the region, keeping its current association.
+register_openmp_capture_read <- function(scope, local, associate) {
+  state <- scope_state(scope)
+  if (is.null(state$openmp$captures[[local]])) {
+    state$openmp$captures[[local]] <- list(before = associate)
+  }
+}
+
+# A local write replaces any read-only preparation for this binding.
+# Copy once before the loop and reduce whether any worker wrote the copy.
+register_openmp_capture_write <- function(scope, var) {
   state <- scope_state(scope)
   local <- var@name
-  if (is.null(state$openmp$captures[[local]])) {
+  if (is.null(state$openmp$captures[[local]]$flag)) {
     flag <- scope_unique_var(scope, "logical")@name
     capture <- var@capture_storage
     restore <- if (capture@deferred) {
@@ -210,12 +218,13 @@ openmp_directives <- function(parallel, private = NULL, captures = NULL) {
   prefix <- openmp_parallel_do(private = private)
   suffix <- openmp_parallel_end()
   if (length(captures)) {
-    flags <- str_flatten_commas(map_chr(captures, `[[`, "flag"))
-    prefix <- str_flatten_lines(
-      map_chr(captures, `[[`, "before"),
-      glue("{prefix} reduction(.or.: {flags})")
-    )
-    suffix <- str_flatten_lines(suffix, map_chr(captures, `[[`, "after"))
+    writes <- keep(captures, \(capture) !is.null(capture$flag))
+    if (length(writes)) {
+      flags <- str_flatten_commas(map_chr(writes, `[[`, "flag"))
+      prefix <- glue("{prefix} reduction(.or.: {flags})")
+      suffix <- str_flatten_lines(suffix, map_chr(writes, `[[`, "after"))
+    }
+    prefix <- str_flatten_lines(map_chr(captures, `[[`, "before"), prefix)
   }
   list(prefix = prefix, suffix = suffix)
 }

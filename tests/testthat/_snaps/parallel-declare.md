@@ -269,6 +269,142 @@
         return out_;
       }
 
+# parallel reads see same-iteration host writes until a local edit
+
+    Code
+      fn
+    Output
+      function(local) {
+          declare(type(local = logical(1)), type(x = double(NA)))
+          x <- c(1, 2, 3)
+          y <- double(3)
+          edit <- function() {
+            if (local) {
+              x[1L] <- 4
+            }
+            declare(parallel())
+            for (i in seq_len(3L)) {
+              x[i] <<- 9
+              y[i] <<- x[i]
+            }
+            for (j in seq_len(2L)) {
+              x[1L] <- x[1L] + 1
+            }
+            sum(y)
+          }
+          edit()
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(local, out_) bind(c)
+        use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! args
+        integer(c_int), intent(in) :: local ! logical
+        real(c_double), intent(out) :: out_
+      
+        ! locals
+        real(c_double), allocatable :: x(:)
+        real(c_double) :: y(3)
+      
+        ! targets
+        target :: x
+        ! manifest end
+      
+      
+        x = [ 1.0_c_double, 2.0_c_double, 3.0_c_double ]
+        y = 0.0_c_double
+      
+        call edit(out_)
+      
+        contains
+          subroutine edit(res)
+            use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+            implicit none
+      
+            real(c_double), intent(out) :: res
+            real(c_double), pointer, contiguous :: x__local_(:)
+            real(c_double), target, allocatable :: x__copy_(:)
+            integer(c_int) :: i
+            integer(c_int) :: j
+            integer(c_int) :: ctmp1_
+      
+            if ((local/=0)) then
+              block
+                real(c_double) :: btmp1_
+      
+                btmp1_ = 4.0_c_double
+                if (.not. allocated(x__copy_)) x__local_ => x
+                if (.not. allocated(x__copy_)) then
+                  x__copy_ = x
+                  x__local_ => x__copy_
+                end if
+                x__local_(1_c_int) = btmp1_
+              end block
+            end if
+      
+            if (.not. allocated(x__copy_)) x__local_ => x
+            !$omp parallel do
+            do i = 1, 3_c_int
+              x(i) = 9.0_c_double
+              y(i) = x__local_(i)
+            end do
+            !$omp end parallel do
+            do ctmp1_ = 1, 2_c_int
+              j = ctmp1_
+              block
+                real(c_double) :: btmp1_
+      
+                if (.not. allocated(x__copy_)) x__local_ => x
+                btmp1_ = (x__local_(1_c_int) + 1.0_c_double)
+                if (.not. allocated(x__copy_)) x__local_ => x
+                if (.not. allocated(x__copy_)) then
+                  x__copy_ = x
+                  x__local_ => x__copy_
+                end if
+                x__local_(1_c_int) = btmp1_
+              end block
+            end do
+            res = sum(y)
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(const int* const local__, double* const out___);
+      
+      SEXP fn_(SEXP _args) {
+        // local
+        _args = CDR(_args);
+        SEXP local = CAR(_args);
+        if (TYPEOF(local) != LGLSXP) {
+          Rf_error("typeof(local) must be 'logical', not '%s'", Rf_type2char(TYPEOF(local)));
+        }
+        const int* const local__ = LOGICAL(local);
+        const R_xlen_t local__len_ = Rf_xlength(local);
+        
+        if (local__len_ != 1)
+          Rf_error("length(local) must be 1, not %0.f",
+                    (double)local__len_);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        fn(local__, out___);
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
 # parallel sapply needs no error handling for matching slices
 
     Code

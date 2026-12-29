@@ -245,12 +245,13 @@ read_capture <- function(var, scope, hoist) {
   if (is.null(storage) || !storage@deferred) {
     return(invisible())
   }
+  associate <- glue(
+    "if (.not. allocated({storage@name})) {var@name} => {storage@host}"
+  )
   if (scope_in_openmp(scope)) {
-    register_openmp_capture(scope, var)
+    register_openmp_capture_read(scope, var@name, associate)
   } else {
-    hoist$emit(glue(
-      "if (.not. allocated({storage@name})) {var@name} => {storage@host}"
-    ))
+    hoist$emit(associate)
   }
 }
 
@@ -283,7 +284,7 @@ local_write <- function(var, code, scope) {
     return(code)
   }
   if (scope_in_openmp(scope)) {
-    flag <- register_openmp_capture(scope, var)
+    flag <- register_openmp_capture_write(scope, var)
     return(str_flatten_lines(glue("{flag} = .true."), code))
   }
   str_flatten_lines(copy_capture(var), code)

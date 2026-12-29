@@ -640,6 +640,10 @@ including `sapply()` callbacks. Remove the parallel declaration to accumulate
 serially; explicit parallel reductions are not yet supported.
 
 Independent array-element writes such as `out[i] <- x[i] * 2` remain supported.
+Inside a closure, `x[i] <<- 9` followed by `y[i] <<- x[i]` in the same
+iteration stores 9 in `y[i]` when `x` refers to the enclosing array.
+If a prior local assignment created a copy, the read uses that copy.
+
 An `sapply()` callback can also initialize and update its own local accumulator:
 
 ```{r}
