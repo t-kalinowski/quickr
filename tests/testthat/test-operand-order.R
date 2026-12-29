@@ -139,6 +139,7 @@ test_that("solves preserve the coefficient matrix while computing the right hand
     )
   }
   expect_quick_equal(fn, diag(c(2, 4)))
+  expect_translation_snapshots(fn)
 })
 
 test_that("outer products preserve an input across a call", {
