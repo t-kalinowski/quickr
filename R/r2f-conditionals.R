@@ -99,10 +99,8 @@ ifelse_branch_shape_is_known <- function(branch, mask, scope) {
 # natively; a non-scalar branch must match `test`'s shape, because
 # merge() requires conformable arguments and a runtime mismatch would
 # read past the shorter branch. Per axis, guard_conformable_dims()
-# applies the framework policy: statically unequal dims are a compile
-# error; symbolic dims get a statement-level runtime size guard, emitted
-# into `hoist` -- always a live hoist context, since r2f() substitutes a
-# fresh one before dispatching to any handler.
+# rejects statically unequal dimensions during compilation. Symbolic
+# dimensions get a runtime size guard in the current statement's hoist.
 check_ifelse_branch_shape <- function(branch, mask, hoist, scope) {
   if (passes_as_scalar(branch@value)) {
     return(invisible())

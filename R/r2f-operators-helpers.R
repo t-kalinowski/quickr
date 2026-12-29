@@ -351,9 +351,7 @@ input_dimension <- function(dim, operand, axis, scope) {
 # statement-level runtime guard; provably equal dimensions need nothing.
 # `axis` NULL compares the operand's whole size (rank-1 operands).
 #
-# `hoist` is always live: r2f() opens one per statement before dispatching
-# to a handler, and every caller forwards the one it received.
-# emit_quickr_error_if() asserts it.
+# Emit the guard into the current statement's hoist.
 # Used by: conform_elementwise_operands(), r2f-conditionals.R, r2f-matrix*.R
 guard_conformable_dims <- function(
   left_dim,

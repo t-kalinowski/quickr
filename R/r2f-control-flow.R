@@ -7,9 +7,7 @@ r2f_handlers[["if"]] <- function(args, scope, ..., hoist = NULL) {
   # cond uses the current hoist context.
   cond <- r2f(args[[1]], scope, ..., hoist = hoist)
 
-  # true and false branchs gets their own hoist target.
-  true <- r2f(args[[2]], scope, ..., hoist = NULL)
-  check_pending_parallel_consumed(scope)
+  true <- compile_statement(args[[2]], scope, ...)
 
   if (length(args) == 2) {
     Fortran(glue(
@@ -20,8 +18,7 @@ r2f_handlers[["if"]] <- function(args, scope, ..., hoist = NULL) {
       "
     ))
   } else {
-    false <- r2f(args[[3]], scope, ..., hoist = NULL)
-    check_pending_parallel_consumed(scope)
+    false <- compile_statement(args[[3]], scope, ...)
     Fortran(glue(
       "
       if ({cond}) then
@@ -40,12 +37,7 @@ r2f_handlers[["if"]] <- function(args, scope, ..., hoist = NULL) {
 # ---- repeat ----
 r2f_handlers[["repeat"]] <- function(args, scope, ..., hoist = NULL) {
   stopifnot(length(args) == 1L)
-  # The body gets its own hoist target: forwarding the enclosing
-  # statement's hoist would emit a single-statement body's hoisted code
-  # (BLAS calls, temporaries, guards) once, before the loop, instead of
-  # per iteration. (`{` bodies already isolate each statement.)
-  body <- r2f(args[[1]], scope, ..., hoist = NULL)
-  check_pending_parallel_consumed(scope)
+  body <- compile_statement(args[[1]], scope, ...)
   Fortran(glue(
     "do
     {indent(body)}
@@ -84,12 +76,7 @@ r2f_handlers[["while"]] <- function(args, scope, ..., hoist = NULL) {
       stop(error)
     }
   )
-  # The body gets its own hoist target for the same reason: forwarding the
-  # enclosing statement's hoist would emit a single-statement body's
-  # hoisted code (BLAS calls, temporaries, guards) once, before the loop.
-  # (`{` bodies already isolate each statement.)
-  body <- r2f(args[[2]], scope, ..., hoist = NULL)
-  check_pending_parallel_consumed(scope)
+  body <- compile_statement(args[[2]], scope, ...)
   if (cond_hoist$is_empty()) {
     # nothing hoisted: keep the plain do-while form
     return(Fortran(glue(
@@ -111,10 +98,7 @@ r2f_handlers[["while"]] <- function(args, scope, ..., hoist = NULL) {
 
 # ---- for ----
 
-# Compile a `for` body in its own per-statement hoist (see the `while`
-# handler: forwarding the enclosing statement's hoist would emit a
-# single-statement body's hoisted code once, before the loop), entering
-# an OpenMP scope around the compile when the loop is parallel. Returns
+# Enter an OpenMP scope when the loop is parallel. Return
 # the compiled body together with the loop's OpenMP directives and
 # post-loop error check, which must be computed while the OpenMP scope is
 # still entered.
@@ -158,8 +142,7 @@ compile_for_body <- function(
       add = TRUE
     )
   }
-  compiled_body <- r2f(body, scope, ..., hoist = NULL)
-  check_pending_parallel_consumed(scope)
+  compiled_body <- compile_statement(body, scope, ...)
 
   if (!is.null(parallel)) {
     check_openmp_accumulators(
@@ -206,7 +189,7 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
   iterable_info <- r2f_unwrap_for_iterable(iterable)
   iterable_unwrapped <- iterable_info$iterable
   iterable_reversed <- isTRUE(iterable_info$reversed)
-  parallel <- take_pending_parallel(scope)
+  parallel <- take_parallel(hoist)
 
   # Value iteration: `for (x in foo) { ... }`
   if (is.symbol(iterable_unwrapped)) {

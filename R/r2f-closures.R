@@ -194,23 +194,15 @@ compile_internal_subroutine <- function(
     if (is.null(last(stmts))) {
       stmts <- drop_last(stmts)
     }
-    body_prefix <- compile_nonreturn_statements(
-      stmts,
-      proc_scope,
-      defer_errors = defer_errors
-    )$code
+    body_prefix <- compile_statements(stmts, proc_scope)$code
   } else {
     last_expr <- last(stmts)
     prefix <- drop_last(stmts)
 
-    prefix <- compile_nonreturn_statements(
-      prefix,
-      proc_scope,
-      defer_errors = defer_errors
-    )
+    prefix <- compile_statements(prefix, proc_scope)
     body_prefix <- prefix$code
 
-    h <- new_hoist(proc_scope, defer_errors = defer_errors)
+    h <- new_hoist(proc_scope)
     expr_error <- prefix$error
     expr <- if (is.null(expr_error)) {
       tryCatch(
@@ -225,7 +217,7 @@ compile_internal_subroutine <- function(
     if (is.null(prefix$error) && !is.null(expr_error) && allow_void_return) {
       # A void tail call is valid in statement position. Discard the failed
       # value attempt's hoists so its effects are not emitted twice.
-      stmt_expr <- r2f(last_expr, proc_scope)
+      stmt_expr <- compile_statement(last_expr, proc_scope)
       if (is.null(stmt_expr@value)) {
         expr <- stmt_expr
         expr_error <- NULL
@@ -827,7 +819,7 @@ match_closure_call_args <- function(
   closure_obj,
   scope,
   ...,
-  hoist = NULL
+  hoist
 ) {
   stopifnot(
     is.call(call_expr),
@@ -1170,17 +1162,14 @@ compile_closure_call_assignment <- function(
   target_name,
   call_expr,
   scope,
-  ...
+  ...,
+  hoist
 ) {
   stopifnot(
     is_string(target_name),
     is.call(call_expr),
     is.symbol(call_expr[[1L]])
   )
-  hoist <- list(...)$hoist
-  if (is.null(hoist)) {
-    hoist <- new_hoist(scope)
-  }
 
   closure_name <- as.character(call_expr[[1L]])
   closure_obj <- scope[[closure_name]]
@@ -1200,7 +1189,13 @@ compile_closure_call_assignment <- function(
   if (is.null(closure_last_expr(closure_obj@fun)) && !defer_errors) {
     stop("local closure calls that return `NULL` cannot be assigned")
   }
-  call_info <- match_closure_call_args(call_expr, closure_obj, scope, ...)
+  call_info <- match_closure_call_args(
+    call_expr,
+    closure_obj,
+    scope,
+    ...,
+    hoist = hoist
+  )
   args_expr <- call_info$args_expr
   args_f <- call_info$args_f
   formal_vars <- call_info$formal_vars
@@ -1325,14 +1320,10 @@ compile_sapply_assignment <- function(
   out_name,
   call_expr,
   scope,
-  ...,
+  hoist,
   parallel = NULL
 ) {
   stopifnot(is_string(out_name), is_sapply_call(call_expr))
-  hoist <- list(...)$hoist
-  if (is.null(hoist)) {
-    hoist <- new_hoist(scope)
-  }
   args <- as.list(call_expr)[-1L]
   if (length(args) < 2L) {
     stop("sapply() requires at least 2 arguments")

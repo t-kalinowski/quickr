@@ -1,29 +1,5 @@
 # Parallel/OpenMP helpers for quickr declarations and codegen.
 
-get_pending_parallel <- function(scope) {
-  if (is.null(scope) || !inherits(scope, "quickr_scope")) {
-    return(NULL)
-  }
-  scope_get(scope, "pending_parallel")
-}
-
-has_pending_parallel <- function(scope) !is.null(get_pending_parallel(scope))
-
-set_pending_parallel <- function(scope, decl) {
-  stopifnot(inherits(scope, "quickr_scope"), is.list(decl))
-  scope_set(scope, "pending_parallel", decl)
-  invisible(scope)
-}
-
-take_pending_parallel <- function(scope) {
-  if (is.null(scope) || !inherits(scope, "quickr_scope")) {
-    return(NULL)
-  }
-  decl <- scope_get(scope, "pending_parallel")
-  scope_set(scope, "pending_parallel", NULL)
-  decl
-}
-
 mark_openmp_used <- function(scope) {
   stopifnot(inherits(scope, "quickr_scope"))
   root <- scope_root(scope)
@@ -221,26 +197,13 @@ is_parallel_target_stmt <- function(stmt) {
   FALSE
 }
 
-check_pending_parallel_target <- function(stmt, scope) {
-  if (!has_pending_parallel(scope)) {
-    return()
-  }
-  if (is_call(stmt, quote(declare))) {
-    return()
-  }
-  if (is_parallel_target_stmt(stmt)) {
-    return()
-  }
-  stop(
-    "parallel()/omp() must be followed by a for-loop or sapply() assignment.",
-    call. = FALSE
-  )
+take_parallel <- function(hoist) {
+  directive <- hoist$parallel
+  hoist$parallel <- NULL
+  directive
 }
 
-check_pending_parallel_consumed <- function(scope) {
-  if (!has_pending_parallel(scope)) {
-    return()
-  }
+stop_parallel_target <- function() {
   stop(
     "parallel()/omp() must be followed by a for-loop or sapply() assignment.",
     call. = FALSE
