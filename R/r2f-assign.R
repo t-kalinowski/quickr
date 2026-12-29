@@ -47,8 +47,6 @@ prepare_reassignment <- function(name, target, value, scope, hoist) {
   ) {
     value@scalar_fill <- TRUE
   }
-  # The shape check can be the first read after a host reallocation.
-  read_capture(target, scope, hoist)
   check_assignment_compatible(name, target, value, hoist, scope)
   if (deferred && value@scalar_fill) {
     # A fill such as matrix(sum(out), n, m) needs the old array.
@@ -85,31 +83,46 @@ assignment_result <- function(target, dims = target@dims) {
 
 # A procedure's output cannot alias its inputs or host accesses. Copy the
 # result back only after the call (or all callback iterations) succeeds.
-assignment_output <- function(target, scope, hoist, proc, arguments = list()) {
+assignment_output <- function(
+  target,
+  scope,
+  hoist,
+  proc,
+  result_dims,
+  arguments = list()
+) {
   binding <- list(scope = scope, name = target@r_name)
   accesses <- c(proc$host_reads, proc$host_writes, arguments)
   if (is.null(target@capture_storage) && !has_binding(accesses, binding)) {
     prepare_local_output(target, scope, hoist)
     return(list(name = target@name, post = ""))
   }
-  # A bare argument can still see a host write during the call. Keep the
-  # destination on its current storage until the actual copy-back.
-  if (!has_binding(arguments, binding)) {
-    read_capture(target, scope, hoist)
+  # An existing array supplies a fixed output shape. A resizable copy
+  # instead takes its shape from the call or callback that fills it.
+  dims <- if (is_deferred_local(target)) {
+    # The result is written as an array, including a single callback.
+    # A literal dimension of 1 would declare the temporary as a scalar.
+    if (length(result_dims) == 1L && dim_is_one(result_dims[[1L]])) {
+      list(call("+", 0L, 1L))
+    } else {
+      result_dims
+    }
+  } else {
+    storage_dimension_view(target)@dims
   }
   tmp <- hoist$declare_tmp_at_point(
     mode = target@mode,
-    dims = storage_dimension_view(target)@dims,
+    dims = dims,
     logical_as_int = logical_as_int(target)
   )
   list(name = tmp@name, post = assign_local_value(target, tmp@name, scope))
 }
 
-# A complete value can replace the private array directly. A broadcast
-# needs its existing shape, and parallel workers share one association.
-assign_local_value <- function(target, value, scope, fill = FALSE) {
+# A whole value can replace the private array directly. For a broadcast,
+# prepare_reassignment() has already allocated its requested shape.
+assign_local_value <- function(target, value, scope) {
   storage <- target@capture_storage
-  if (!is.null(storage) && !fill && !openmp_shares_captures(scope)) {
+  if (!is.null(storage) && !openmp_shares_captures(scope)) {
     return(glue(
       "{storage@name} = {value}
        {target@name} => {storage@name}"
@@ -258,7 +271,7 @@ register_r2f_handler(
       scope[[name]] <- var
       return(Fortran(""))
     }
-    write <- assign_local_value(var, value, scope, value@scalar_fill)
+    write <- assign_local_value(var, value, scope)
     finish_assignment(var, write, scope)
   }
 )

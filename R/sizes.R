@@ -438,6 +438,11 @@ has_self_size_dims <- function(var) {
 }
 
 is_deferred_local <- function(var) {
+  # The dimensions of a capture describe the storage being read. Whether
+  # a whole assignment may resize it comes from the original declaration.
+  if (!is.null(var@capture_storage)) {
+    return(var@capture_storage@deferred)
+  }
   !var@is_external &&
     (has_self_size_dims(var) ||
       any(vapply(var@dims, is_scalar_na, logical(1))))

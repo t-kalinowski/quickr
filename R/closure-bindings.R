@@ -200,11 +200,10 @@ bind_captures <- function(stmts, copies, scope) {
     # A nearer argument can hide root storage with the same R name.
     binding <- scope_variable_binding(name, scope)
     host <- binding$scope[[binding$name]]
-    # A resize before the first assignment also invalidates an automatic
-    # array whose extent was taken on procedure entry.
+    # Either side of a deferred capture can resize independently, even
+    # when no statement writes to the host.
     deferred <- is_deferred_local(host)
-    start <- if (deferred) 1L else copies[[name]]
-    if (capture_can_change(stmts, start, scope)) {
+    if (deferred || capture_can_change(stmts, copies[[name]], scope)) {
       local <- make_shadow_fortran_name(scope, host@name)
       storage <- make_shadow_fortran_name(scope, host@name, "__copy_")
       scope_reserve_fortran_name(scope, storage)

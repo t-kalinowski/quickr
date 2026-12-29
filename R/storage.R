@@ -137,6 +137,12 @@ block_tmp_allocation_lines <- function(vars, scope) {
 # Fortran allocates a deferred local on whole-array assignment. Scalar
 # fills and writers that populate an array in place need storage first.
 allocate_to_shape <- function(target, shape, hoist, scope) {
+  # Read through the current binding, but resize only the owned array.
+  name <- if (is.null(target@capture_storage)) {
+    target@name
+  } else {
+    target@capture_storage@name
+  }
   dims <- vapply(
     shape,
     function(dim) {
@@ -164,17 +170,17 @@ allocate_to_shape <- function(target, shape, hoist, scope) {
   mismatches <- vapply(
     seq_along(dims),
     function(axis) {
-      glue("size({target@name}, {axis}, kind=c_ptrdiff_t) /= ({dims[[axis]]})")
+      glue("size({name}, {axis}, kind=c_ptrdiff_t) /= ({dims[[axis]]})")
     },
     character(1L)
   )
   condition <- paste(mismatches, collapse = " .or. ")
   hoist$emit(glue(
     "
-    if (allocated({target@name})) then
-      if ({condition}) deallocate({target@name})
+    if (allocated({name})) then
+      if ({condition}) deallocate({name})
     end if
-    if (.not. allocated({target@name})) allocate({target@name}({str_flatten_commas(dims)}))
+    if (.not. allocated({name})) allocate({name}({str_flatten_commas(dims)}))
     "
   ))
 }

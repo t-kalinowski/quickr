@@ -256,7 +256,14 @@ compile_closure_call_assignment <- function(
   }
 
   inputs <- unlist(call_info$arg_bindings, recursive = FALSE, use.names = FALSE)
-  out <- assignment_output(target, scope, hoist, proc, inputs)
+  out <- assignment_output(
+    target,
+    scope,
+    hoist,
+    proc,
+    result_dims = closure_result_dims(proc$result_dims, call_info, scope),
+    arguments = inputs
+  )
   code <- emit_closure_call(proc, call_info, scope, hoist, out$name, out$post)
   finish_assignment(target, code, scope)
 }

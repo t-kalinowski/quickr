@@ -132,9 +132,6 @@ emit_local_decls <- function(vars, scope) {
     }
     pointer <- if (passes_as_scalar(var)) "pointer" else "pointer, contiguous"
     local <- emit_decl_line(var, scope, pointer, "assumed")
-    if (var@capture_storage@deferred) {
-      shape <- "deferred"
-    }
     var@name <- var@capture_storage@name
     str_flatten_lines(local, emit_decl_line(var, scope, "target", shape))
   })

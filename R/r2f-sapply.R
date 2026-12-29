@@ -148,7 +148,13 @@ compile_sapply_assignment <- function(
 
   proc <- scope_register_call(scope, proc)
 
-  out <- assignment_output(out_var, scope, hoist, proc)
+  out <- assignment_output(
+    out_var,
+    scope,
+    hoist,
+    proc,
+    result_dims = c(proc$result_dims, list(iterable_len_expr))
+  )
   out_target <- out$name
 
   if (!index_iterable) {
