@@ -9,6 +9,31 @@ test_that("c spreads a grouped fill once before promotion", {
   expect_translation_snapshots(fn)
 })
 
+test_that("a later c argument cannot change a fill length", {
+  fn <- function(n) {
+    declare(type(n = integer(1)))
+    change <- function() {
+      n <<- n - 1L
+      1
+    }
+    sum(c(numeric(n), change()) + 1)
+  }
+  expect_quick_identical(fn, 3L)
+  expect_translation_snapshots(fn)
+})
+
+test_that("a fill length is read before a call outside c", {
+  fn <- function(n) {
+    declare(type(n = integer(1)))
+    change <- function() {
+      n <<- n - 1L
+      1
+    }
+    sum(c(integer(n + 1L), 1) + 1) + change()
+  }
+  expect_quick_identical(fn, 3L)
+})
+
 test_that("nested zero fills retain types, shapes, and length errors", {
   before <- loaded_dll_paths()
   withr::defer(cleanup_new_quick_dlls(before))

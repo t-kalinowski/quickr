@@ -16,7 +16,12 @@ new_hoist <- function(
     block_scope
   }
 
-  declare_tmp <- function(mode, dims, logical_as_int = FALSE) {
+  declare_tmp <- function(
+    mode,
+    dims,
+    logical_as_int = FALSE,
+    integer_kind = "c_int"
+  ) {
     stopifnot(
       is_string(mode),
       is.null(dims) || is.list(dims),
@@ -26,6 +31,7 @@ new_hoist <- function(
       ensure_block_scope(),
       mode = mode,
       dims = dims,
+      integer_kind = integer_kind,
       logical_as_int = logical_as_int
     )
   }
@@ -62,16 +68,19 @@ new_hoist <- function(
     h$declare_tmp <- declare_tmp
     h$allocation_guard_at_point <- allocation_guard_at_point
 
+    h$read_binding <- function(binding) {
+      if (identical(binding$scope, scope_root(procedure))) {
+        h$pending_reads <- c(h$pending_reads, list(binding))
+        scope_record_host_reads(procedure, list(binding))
+      }
+    }
+
     # The lookup scope of a default argument can differ from the procedure
     # emitting its read. A branch block still belongs to that procedure.
     h$read_variable <- function(name, lookup) {
       var <- scope_read_variable(name, lookup)
       if (inherits(var, Variable)) {
-        binding <- scope_variable_binding(name, lookup)
-        if (identical(binding$scope, scope_root(procedure))) {
-          h$pending_reads <- c(h$pending_reads, list(binding))
-          scope_record_host_reads(procedure, list(binding))
-        }
+        h$read_binding(scope_variable_binding(name, lookup))
       }
       var
     }
@@ -136,12 +145,14 @@ materialize_via_hoist <- function(
   mode,
   dims,
   hoist,
-  logical_as_int = FALSE
+  logical_as_int = FALSE,
+  integer_kind = "c_int"
 ) {
   stopifnot(is.environment(hoist))
   tmp <- hoist$declare_tmp(
     mode = mode,
     dims = dims,
+    integer_kind = integer_kind,
     logical_as_int = logical_as_int
   )
   hoist$emit(glue("{tmp@name} = {code}"))
@@ -216,6 +227,7 @@ save_operand <- function(value, hoist) {
     mode = value@value@mode,
     dims = value@value@dims,
     hoist = hoist,
+    integer_kind = value@value@integer_kind,
     logical_as_int = logical_as_int(value@value) && !value@logical_booleanized
   )
   saved@value@input_shape <- value@value@input_shape

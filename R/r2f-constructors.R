@@ -105,10 +105,35 @@ known_dims_product <- function(dims) {
 # --- Handlers ---
 
 r2f_handlers[["c"]] <- function(args, scope = NULL, ..., hoist = NULL) {
-  ff <- lower_operands_in_order(args, scope, ..., hoist = hoist, use = "fill")
-  # A cast can replace the expression. Remember which operands still
-  # represent repeated scalars before promotion.
-  fill_idx <- which(map_lgl(ff, \(x) x@scalar_fill))
+  lower <- function(arg, h) {
+    x <- r2f(arg, scope, ..., hoist = h, use = "fill")
+    if (!x@scalar_fill) {
+      return(list(value = x))
+    }
+
+    # The repeated scalar is a literal. Only its count needs to survive
+    # later writes. Size expressions already use the emitted names.
+    for (name in all.vars(x@value@dims[[1L]])) {
+      h$read_binding(scope_fortran_binding(name, scope))
+    }
+    len <- dims2f(x@value@dims, scope)
+    if (grepl(":", len, fixed = TRUE)) {
+      stop(
+        "the length of ",
+        deparse1(arg),
+        " inside c() must be known",
+        call. = FALSE
+      )
+    }
+    count <- Fortran(len, Variable("integer", integer_kind = "c_ptrdiff_t"))
+    list(value = count, fill = x)
+  }
+  operands <- if (any(map_lgl(args, is.call))) {
+    lower_ordered(args, scope, hoist, lower)
+  } else {
+    lapply(args, lower, h = hoist)
+  }
+  ff <- lapply(operands, \(x) x$fill %||% x$value)
   # R's c() flattens matrix/array arguments column-major; drop their dims
   # to a rank-1 view before joining (fill constructors are already
   # rank-1, so they pass through untouched for the spread below).
@@ -121,30 +146,17 @@ r2f_handlers[["c"]] <- function(args, scope = NULL, ..., hoist = NULL) {
   mode <- promoted$mode
   # Fill constructors are one scalar literal claiming length k; spread them
   # as implied-dos so the emitted element count matches the claimed length.
-  # Known limitations: later closure calls can change symbolic fill lengths,
-  # and the implied-do counter is not OpenMP-private. Capturing lengths and
-  # supporting these constructors in parallel loops are deferred.
+  # The implied-do counter is not OpenMP-private. Support for these
+  # constructors in parallel loops is deferred.
+  fill_idx <- which(map_lgl(operands, \(x) !is.null(x$fill)))
   if (length(fill_idx)) {
-    spread_var <- NULL
+    spread_var <- scope_unique_var(
+      scope,
+      "integer",
+      integer_kind = "c_ptrdiff_t"
+    )
     for (j in fill_idx) {
-      len_f <- dims2f(ff[[j]]@value@dims, scope)
-      if (!nzchar(len_f)) {
-        next # statically length 1: a single spliced scalar is already right
-      }
-      if (grepl(":", len_f, fixed = TRUE)) {
-        stop(
-          "the length of ",
-          deparse1(args[[j]]),
-          " inside c() must be known",
-          call. = FALSE
-        )
-      }
-      spread_var <- spread_var %||%
-        scope_unique_var(
-          scope,
-          "integer",
-          integer_kind = "c_ptrdiff_t"
-        )
+      len_f <- operands[[j]]$value
       ff[[j]] <- Fortran(
         glue(
           "({ff[[j]]}, {spread_var}=1_c_ptrdiff_t, int({len_f}, kind=c_ptrdiff_t))"
