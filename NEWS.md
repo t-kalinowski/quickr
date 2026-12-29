@@ -1,5 +1,8 @@
 # quickr (development version)
 
+- `length(runif(n))` and `seq_along(runif(n))` consume the random draws
+  even when the compiler can determine the length without them.
+
 - `sum(rev(x[keep]))` now reverses the selected elements. In
   `sum(x[keep] + change())` the selection uses the values of both `x` and
   `keep` from before the call to `change()`.

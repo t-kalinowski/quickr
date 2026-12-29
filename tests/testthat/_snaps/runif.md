@@ -793,3 +793,155 @@
         return out_;
       }
 
+# shape inquiries evaluate inline random draws
+
+    Code
+      fn
+    Output
+      function(n, take) {
+          declare(type(n = integer(1)), type(take = logical(1)))
+          fixed <- length(runif(3L))
+          dynamic <- length(runif(n))
+          total <- 0L
+          if (take) {
+            for (i in seq_along(runif(2L))) {
+              total <- total + i
+            }
+          }
+          next_draw <- runif(1L)
+          list(fixed, dynamic, total, next_draw)
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(n, take, fixed, dynamic, total, next_draw) bind(c)
+        use iso_c_binding, only: c_double, c_int
+        implicit none
+      
+        ! manifest start
+        ! args
+        integer(c_int), intent(in) :: n
+        integer(c_int), intent(in) :: take ! logical
+        integer(c_int), intent(out) :: fixed
+        integer(c_int), intent(out) :: dynamic
+        integer(c_int), intent(out) :: total
+        real(c_double), intent(out) :: next_draw
+      
+        ! locals
+        integer(c_int) :: tmp1_
+        integer(c_int) :: tmp2_
+        integer(c_int) :: i
+        integer(c_int) :: tmp3_
+        integer(c_int) :: tmp4_
+        ! manifest end
+      
+        interface
+          function unif_rand() bind(c, name = "unif_rand") result(u)
+            use iso_c_binding, only: c_double
+            real(c_double) :: u
+          end function unif_rand
+        end interface
+      
+      
+        block
+          real(c_double) :: btmp1_(3)
+      
+          btmp1_ = [(unif_rand(), tmp1_=1, 3)]
+          fixed = size(btmp1_)
+        end block
+        block
+          real(c_double), allocatable :: btmp1_(:)
+      
+          allocate(btmp1_(n))
+          btmp1_ = [(unif_rand(), tmp2_=1, n)]
+          dynamic = size(btmp1_)
+        end block
+        total = 0_c_int
+        if ((take/=0)) then
+          block
+            real(c_double) :: btmp1_(2)
+      
+            btmp1_ = [(unif_rand(), tmp3_=1, 2)]
+            do tmp4_ = 1, size(btmp1_)
+              i = tmp4_
+              total = (total + i)
+            end do
+          end block
+        end if
+        next_draw = unif_rand()
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      #include <R_ext/Random.h>
+      
+      
+      extern void fn(
+        const int* const n__,
+        const int* const take__,
+        int* const fixed__,
+        int* const dynamic__,
+        int* const total__,
+        double* const next_draw__);
+      
+      SEXP fn_(SEXP _args) {
+        // n
+        _args = CDR(_args);
+        SEXP n = CAR(_args);
+        if (TYPEOF(n) != INTSXP) {
+          Rf_error("typeof(n) must be 'integer', not '%s'", Rf_type2char(TYPEOF(n)));
+        }
+        const int* const n__ = INTEGER(n);
+        const R_xlen_t n__len_ = Rf_xlength(n);
+        
+        // take
+        _args = CDR(_args);
+        SEXP take = CAR(_args);
+        if (TYPEOF(take) != LGLSXP) {
+          Rf_error("typeof(take) must be 'logical', not '%s'", Rf_type2char(TYPEOF(take)));
+        }
+        const int* const take__ = LOGICAL(take);
+        const R_xlen_t take__len_ = Rf_xlength(take);
+        
+        if (n__len_ != 1)
+          Rf_error("length(n) must be 1, not %0.f",
+                    (double)n__len_);
+        if (take__len_ != 1)
+          Rf_error("length(take) must be 1, not %0.f",
+                    (double)take__len_);
+        const R_xlen_t fixed__len_ = (1);
+        SEXP fixed = PROTECT(Rf_allocVector(INTSXP, fixed__len_));
+        int* fixed__ = INTEGER(fixed);
+        const R_xlen_t dynamic__len_ = (1);
+        SEXP dynamic = PROTECT(Rf_allocVector(INTSXP, dynamic__len_));
+        int* dynamic__ = INTEGER(dynamic);
+        const R_xlen_t total__len_ = (1);
+        SEXP total = PROTECT(Rf_allocVector(INTSXP, total__len_));
+        int* total__ = INTEGER(total);
+        const R_xlen_t next_draw__len_ = (1);
+        SEXP next_draw = PROTECT(Rf_allocVector(REALSXP, next_draw__len_));
+        double* next_draw__ = REAL(next_draw);
+        
+        GetRNGstate();
+        fn(
+          n__,
+          take__,
+          fixed__,
+          dynamic__,
+          total__,
+          next_draw__);
+        PutRNGstate();
+        
+        SEXP _ans = PROTECT(Rf_allocVector(VECSXP, 4));
+        SET_VECTOR_ELT(_ans, 0, fixed);
+        SET_VECTOR_ELT(_ans, 1, dynamic);
+        SET_VECTOR_ELT(_ans, 2, total);
+        SET_VECTOR_ELT(_ans, 3, next_draw);
+        UNPROTECT(5);
+        return _ans;
+      }
+
