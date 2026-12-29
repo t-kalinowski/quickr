@@ -61,30 +61,22 @@ compile_sapply_assignment <- function(
     stop("sapply() FUN must have exactly one named argument")
   }
 
-  seq_call_unwrapped <- seq_call
-  while (
-    is_call(seq_call_unwrapped, quote(`(`)) && length(seq_call_unwrapped) == 2L
-  ) {
-    seq_call_unwrapped <- seq_call_unwrapped[[2L]]
-  }
-  index_iterable <- is_call(seq_call_unwrapped, quote(seq_len)) ||
-    is_call(seq_call_unwrapped, quote(seq_along))
+  seq_call_unwrapped <- unwrap_parens(seq_call)
+  index_iterable <- (is_call(seq_call_unwrapped, "seq_len") ||
+    is_call(seq_call_unwrapped, "seq_along")) &&
+    is.null(resolve_local_closure(seq_call_unwrapped[[1L]], scope))
 
-  iterable_len_expr <- NULL
   iterable_storage <- NULL
   iterable_tmp_assign <- NULL
   iterable_value <- NULL
   iterable_binding <- NULL
 
   if (index_iterable) {
-    seq_val <- r2f(seq_call, scope, calls = "for", hoist = hoist)
-    if (!is.null(seq_val@value)) {
-      iterable_len_expr <- value_length_expr(seq_val@value)
-    }
-    formal_vars <- list(
-      Variable(mode = "integer", name = formal_names[[1L]])
-    )
-    names(formal_vars) <- formal_names
+    # Use the translated range for the loop. The dimension expression
+    # describes the result shape and may refer to a reassigned variable.
+    bounds <- r2f(seq_call_unwrapped, scope, calls = "for", hoist = hoist)
+    iterable_len_expr <- value_length_expr(bounds@value)
+    element_mode <- "integer"
   } else {
     iterable_val <- r2f(seq_call, scope, calls = "sapply", hoist = hoist)
     if (is.null(iterable_val@value) || is.null(iterable_val@value@mode)) {
@@ -101,11 +93,11 @@ compile_sapply_assignment <- function(
       )
     }
 
-    formal_vars <- list(
-      Variable(mode = iterable_value@mode, name = formal_names[[1L]])
-    )
-    names(formal_vars) <- formal_names
+    element_mode <- iterable_value@mode
   }
+  formal_vars <- list(Variable(mode = element_mode, name = formal_names[[1L]]))
+  names(formal_vars) <- formal_names
+
   # One callback supplies a single slice along the last output axis.
   res_dims <- if (out_var@rank > 1L) {
     out_var@dims[seq_len(out_var@rank - 1L)]
@@ -125,6 +117,12 @@ compile_sapply_assignment <- function(
     check_openmp_captured_writes(proc$host_writes)
   }
 
+  if (
+    (!target_exists || index_iterable) &&
+      (is.null(iterable_len_expr) || is_scalar_na(iterable_len_expr))
+  ) {
+    stop("sapply() requires a vector input with a known length")
+  }
   if (!target_exists) {
     inferred <- proc$res_var
     if (is.null(inferred@mode)) {
@@ -132,9 +130,6 @@ compile_sapply_assignment <- function(
     }
     res_var <- inferred
 
-    if (is.null(iterable_len_expr) || is_scalar_na(iterable_len_expr)) {
-      stop("sapply() requires a vector input with a known length")
-    }
     if (
       res_var@rank > 1L && (is.null(simplify) || !identical(simplify, "array"))
     ) {
@@ -172,23 +167,14 @@ compile_sapply_assignment <- function(
       )
       iterable_tmp_assign <- glue("{iterable_storage@name} = {iterable_val}")
     }
+    bounds <- if (passes_as_scalar(iterable_value)) {
+      "1_c_int, 1_c_int"
+    } else {
+      glue("1_c_int, size({iterable_storage@name})")
+    }
   }
 
   idx <- scope_unique_var(scope, "integer")
-  last_i <- if (index_iterable) {
-    if (is.null(iterable_len_expr) || is_scalar_na(iterable_len_expr)) {
-      NULL
-    } else {
-      r2f(iterable_len_expr, scope, hoist = hoist)
-    }
-  } else if (passes_as_scalar(iterable_value)) {
-    "1_c_int"
-  } else {
-    glue("size({iterable_storage@name})")
-  }
-  if (is.null(last_i)) {
-    stop("sapply() requires a vector input with a known length")
-  }
 
   res_target <- if (out_var@rank == 1L) {
     glue("{out_target}({idx@name})")
@@ -237,7 +223,7 @@ compile_sapply_assignment <- function(
   } else {
     ""
   }
-  loop_header <- glue("do {idx@name} = 1_c_int, {last_i}")
+  loop_header <- glue("do {idx@name} = {bounds}")
   prefix <- str_flatten_lines(
     if (!index_iterable) iterable_tmp_assign else NULL,
     str_flatten_lines(directives$prefix, loop_header)

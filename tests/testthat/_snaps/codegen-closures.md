@@ -1462,7 +1462,7 @@
       
       
       
-        do tmp1_ = 1_c_int, 2_c_int
+        do tmp1_ = 1, 2_c_int
           call step(tmp1_, values(tmp1_))
           if (quickr_err_msg(1) /= c_null_char) return
         end do

@@ -166,6 +166,28 @@ test_that("a reused helper reads its default in each callback", {
   expect_quick_identical(fn, c(1, 2, 3))
 })
 
+test_that("a grouped seq_along uses the stored extent after n changes", {
+  fn <- function(n, x) {
+    declare(type(n = integer(1)), type(x = double(n)))
+    n <- n - 1L
+    x <- sapply((seq_along(x)), function(i) 2 * i)
+    x
+  }
+  expect_quick_identical(fn, list(3L, c(9, 11, 13)))
+  expect_translation_snapshots(fn)
+})
+
+test_that("sapply iterates over values from a local seq_along", {
+  fn <- function(x) {
+    declare(type(x = double(n)))
+    seq_along <- function(a) rev(a)
+    out <- sapply(seq_along(x), function(i) i * 2)
+    out
+  }
+  expect_quick_identical(fn, c(2, 4))
+  expect_translation_snapshots(fn)
+})
+
 test_that("sapply distinguishes a callback formal from the output binding", {
   fn <- function(x) {
     declare(type(x = double(n)))

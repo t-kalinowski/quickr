@@ -305,7 +305,11 @@ seq_like_r2f <- function(
         stop("seq_along() argument must have a value")
       }
       len_expr <- value_length_expr(x@value)
-      end <- if (passes_as_scalar(x@value)) "1" else glue("size({x})")
+      end <- if (passes_as_scalar(x@value)) {
+        "1"
+      } else {
+        glue("size({shape_operand(x)})")
+      }
       list(
         from = Fortran("1", Variable("integer")),
         to = Fortran(end, Variable("integer")),

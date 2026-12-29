@@ -1,6 +1,16 @@
 # r2f-dimensions.R
 # Handlers for dimension queries: length, nrow, ncol, dim
 
+# Reading a bind(c) logical converts its elements. A shape inquiry can
+# use the original storage without evaluating that conversion.
+shape_operand <- function(x) {
+  if (isTRUE(x@logical_booleanized) && !is.null(x@value@name)) {
+    Fortran(x@value@name, x@value)
+  } else {
+    x
+  }
+}
+
 # --- Handlers ---
 
 r2f_handlers[["length"]] <- function(args, scope, hoist = NULL, ...) {

@@ -152,7 +152,7 @@
       
       
       
-        do tmp1_ = 1_c_int, x__len_
+        do tmp1_ = 1, size(x)
           call f(tmp1_, out(tmp1_))
       
         end do
@@ -390,7 +390,7 @@
       
         out = x
       
-        do tmp1_ = 1_c_int, x__dim_2_
+        do tmp1_ = 1, size(x, 2)
           call f(tmp1_, out(:, tmp1_))
           if (quickr_err_msg(1) /= c_null_char) return
         end do
