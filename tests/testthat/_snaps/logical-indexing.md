@@ -192,7 +192,7 @@
         block
           logical :: btmp1_(3, 4) ! logical
       
-          btmp1_ = (((((x > 0.0_c_double)) .and. ((x < 0.5_c_double)))))
+          btmp1_ = ((((((x > 0.0_c_double)) .and. ((x < 0.5_c_double))))))
           out = merge(1.0_c_double, 0.0_c_double, btmp1_(2_c_int, 3_c_int))
         end block
       end subroutine

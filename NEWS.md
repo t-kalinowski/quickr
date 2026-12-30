@@ -1,5 +1,8 @@
 # quickr (development version)
 
+- `all(x | y, z)` now gives the same result as `all((x | y), z)`. In
+  particular, `all(TRUE | FALSE, FALSE)` returns `FALSE`.
+
 - A `for` loop now calls local sequence functions such as `seq_len` and
   `rev` once and iterates over the values they return. This also works
   for `rev(seq_len(n))` with a local `seq_len`.
