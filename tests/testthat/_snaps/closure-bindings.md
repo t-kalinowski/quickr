@@ -1,0 +1,539 @@
+# a loop carries the last closure call result into the next iteration
+
+    Code
+      fn
+    Output
+      function(x, n) {
+          declare(type(x = double(1)), type(n = integer(1)))
+          inc <- function(n) n + 1
+          wrap <- function(v) {
+            for (i in seq_len(n)) {
+              v <- inc(v)
+            }
+            v
+          }
+          wrap(x)
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, n, out_) bind(c)
+        use iso_c_binding, only: c_double, c_int
+        implicit none
+      
+        ! manifest start
+        ! args
+        real(c_double), intent(in) :: x
+        integer(c_int), intent(in) :: n
+        real(c_double), intent(out) :: out_
+        ! manifest end
+      
+      
+      
+      
+        call wrap(x, out_)
+      
+        contains
+          subroutine inc(n, res)
+            use iso_c_binding, only: c_double
+            implicit none
+      
+            real(c_double), intent(in) :: n
+            real(c_double), intent(out) :: res
+      
+      
+            res = (n + 1.0_c_double)
+          end subroutine
+          subroutine wrap(v, res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            real(c_double), intent(in) :: v
+            real(c_double), intent(out) :: res
+            real(c_double) :: v__local_
+            integer(c_int) :: i
+            integer(c_int) :: ctmp1_
+      
+            v__local_ = v
+            do ctmp1_ = 1, n
+              i = ctmp1_
+              block
+                real(c_double) :: btmp1_
+      
+                call inc(v__local_, btmp1_)
+      
+                v__local_ = btmp1_
+              end block
+            end do
+            res = v__local_
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const double* const x__,
+        const int* const n__,
+        double* const out___);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        // n
+        _args = CDR(_args);
+        SEXP n = CAR(_args);
+        if (TYPEOF(n) != INTSXP) {
+          Rf_error("typeof(n) must be 'integer', not '%s'", Rf_type2char(TYPEOF(n)));
+        }
+        const int* const n__ = INTEGER(n);
+        const R_xlen_t n__len_ = Rf_xlength(n);
+        
+        if (x__len_ != 1)
+          Rf_error("length(x) must be 1, not %0.f",
+                    (double)x__len_);
+        if (n__len_ != 1)
+          Rf_error("length(n) must be 1, not %0.f",
+                    (double)n__len_);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        fn(x__, n__, out___);
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
+# callbacks and replacements update a local copy across iterations
+
+    Code
+      fn
+    Output
+      function(x) {
+          declare(type(x = double(n)))
+          map <- function(v) {
+            for (i in seq_len(3L)) {
+              v <- sapply(v, function(a) a + 1)
+            }
+            v
+          }
+          edit <- function(v) {
+            for (i in seq_along(v)) {
+              v[i] <- v[i] + 1
+            }
+            v
+          }
+          y <- map(x)
+          z <- edit(x)
+          list(x, y, z)
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, y, z, x__len_, quickr_err_msg) bind(c)
+        use iso_c_binding, only: c_char, c_double, c_null_char, c_ptrdiff_t
+        implicit none
+      
+        ! manifest start
+        ! sizes
+        integer(c_ptrdiff_t), intent(in), value :: x__len_
+      
+        ! error
+        character(kind=c_char), intent(inout) :: quickr_err_msg(256)
+      
+        ! args
+        real(c_double), intent(in out) :: x(x__len_)
+        real(c_double), intent(out) :: y(x__len_)
+        real(c_double), intent(out) :: z(x__len_)
+        ! manifest end
+      
+      
+      
+      
+        call map(x, y)
+        if (quickr_err_msg(1) /= c_null_char) return
+        call edit(x, z)
+        if (quickr_err_msg(1) /= c_null_char) return
+      
+        contains
+          subroutine closure1_(a, res)
+            use iso_c_binding, only: c_double
+            implicit none
+      
+            real(c_double), intent(in) :: a
+            real(c_double), intent(out) :: res
+      
+      
+            res = (a + 1.0_c_double)
+          end subroutine
+          subroutine map(v, res)
+            use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+            implicit none
+      
+            real(c_double), intent(in) :: v(:)
+            real(c_double), intent(out) :: res(:)
+            real(c_double) :: v__local_(size(v, 1, kind=c_ptrdiff_t))
+            integer(c_int) :: i
+            integer(c_int) :: ctmp1_
+            real(c_double) :: ctmp2_(size(v__local_, 1, kind=c_ptrdiff_t))
+            integer(c_int) :: ctmp3_
+      
+            v__local_ = v
+            do ctmp1_ = 1, 3_c_int
+              i = ctmp1_
+              ctmp2_ = v__local_
+              do ctmp3_ = 1_c_int, size(ctmp2_)
+                call closure1_(ctmp2_(ctmp3_), v__local_(ctmp3_))
+      
+              end do
+            end do
+            if (size(v__local_, 1, kind=c_ptrdiff_t) /= size(res, 1, kind=c_ptrdiff_t)) then
+              call quickr_set_error_msg("closure result shape does not match output shape")
+              return
+            end if
+            res = v__local_
+          end subroutine
+          subroutine edit(v, res)
+            use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
+            implicit none
+      
+            real(c_double), intent(in) :: v(:)
+            real(c_double), intent(out) :: res(:)
+            real(c_double) :: v__local_(size(v, 1, kind=c_ptrdiff_t))
+            integer(c_int) :: i
+            integer(c_int) :: ctmp1_
+      
+            v__local_ = v
+            do ctmp1_ = 1, size(v__local_)
+              i = ctmp1_
+              v__local_(i) = (v__local_(i) + 1.0_c_double)
+            end do
+            if (size(v__local_, 1, kind=c_ptrdiff_t) /= size(res, 1, kind=c_ptrdiff_t)) then
+              call quickr_set_error_msg("closure result shape does not match output shape")
+              return
+            end if
+            res = v__local_
+          end subroutine
+          subroutine quickr_set_error_msg(msg)
+            character(len=*), intent(in) :: msg
+            integer :: i
+            integer :: n
+            if (quickr_err_msg(1) == c_null_char) then
+              n = min(len(msg), 256 - 1)
+              quickr_err_msg(1:n) = [(msg(i:i), i = 1, n)]
+              quickr_err_msg(n + 1) = c_null_char
+            end if
+          end subroutine quickr_set_error_msg
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const double* const x__,
+        double* const y__,
+        double* const z__,
+        const R_xlen_t x__len_,
+        char* quickr_err_msg);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        const R_xlen_t y__len_ = x__len_;
+        SEXP y = PROTECT(Rf_allocVector(REALSXP, y__len_));
+        double* y__ = REAL(y);
+        const R_xlen_t z__len_ = x__len_;
+        SEXP z = PROTECT(Rf_allocVector(REALSXP, z__len_));
+        double* z__ = REAL(z);
+        
+        char quickr_err_msg[256];
+        quickr_err_msg[0] = '\0';
+        
+        
+        fn(
+          x__,
+          y__,
+          z__,
+          x__len_,
+          quickr_err_msg);
+        if (quickr_err_msg[0] != '\0') {
+          Rf_error("%s", quickr_err_msg);
+        }
+        
+        SEXP _ans = PROTECT(Rf_allocVector(VECSXP, 3));
+        SET_VECTOR_ELT(_ans, 0, x);
+        SET_VECTOR_ELT(_ans, 1, y);
+        SET_VECTOR_ELT(_ans, 2, z);
+        UNPROTECT(3);
+        return _ans;
+      }
+
+# while and repeat see the most recent value of a formal
+
+    Code
+      fn
+    Output
+      function(x) {
+          declare(type(x = double(1)))
+          f <- function(v) {
+            i <- 0L
+            while (v < 12 && i < 3L) {
+              v <- v + 1
+              i <- i + 1L
+            }
+            v
+          }
+          g <- function(v) {
+            i <- 0L
+            repeat {
+              v <- v + 1
+              i <- i + 1L
+              if (i == 3L) break
+            }
+            v
+          }
+          c(f(x), g(x))
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, out_) bind(c)
+        use iso_c_binding, only: c_double
+        implicit none
+      
+        ! manifest start
+        ! args
+        real(c_double), intent(in) :: x
+        real(c_double), intent(out) :: out_(2)
+        ! manifest end
+      
+      
+      
+      
+        block
+          real(c_double) :: btmp1_
+          real(c_double) :: btmp2_
+      
+          call f(x, btmp1_)
+          call g(x, btmp2_)
+          out_ = [ btmp1_, btmp2_ ]
+        end block
+      
+        contains
+          subroutine f(v, res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            real(c_double), intent(in) :: v
+            real(c_double), intent(out) :: res
+            real(c_double) :: v__local_
+            integer(c_int) :: i
+      
+            v__local_ = v
+            i = 0_c_int
+            do while ((v__local_ < 12.0_c_double) .and. (i < 3_c_int))
+              v__local_ = (v__local_ + 1.0_c_double)
+              i = (i + 1_c_int)
+            end do
+            res = v__local_
+          end subroutine
+          subroutine g(v, res)
+            use iso_c_binding, only: c_double, c_int
+            implicit none
+      
+            real(c_double), intent(in) :: v
+            real(c_double), intent(out) :: res
+            real(c_double) :: v__local_
+            integer(c_int) :: i
+      
+            v__local_ = v
+            i = 0_c_int
+            do
+              v__local_ = (v__local_ + 1.0_c_double)
+              i = (i + 1_c_int)
+              if ((i == 3_c_int)) then
+                exit
+              end if
+            end do
+            res = v__local_
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(const double* const x__, double* const out___);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        if (x__len_ != 1)
+          Rf_error("length(x) must be 1, not %0.f",
+                    (double)x__len_);
+        const R_xlen_t out___len_ = 2;
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        fn(x__, out___);
+        
+        UNPROTECT(1);
+        return out_;
+      }
+
+# both arms start with the incoming closure argument
+
+    Code
+      fn
+    Output
+      function(x, flag) {
+          declare(type(x = double(1)), type(flag = logical(1)))
+          inc <- function(n) n + 1
+          wrap <- function(v) {
+            if (flag) {
+              v <- inc(v)
+            } else {
+              v <- v + 2
+            }
+            v
+          }
+          wrap(x)
+        }
+      <environment: 0x0>
+    Code
+      cat(fsub)
+    Output
+      subroutine fn(x, flag, out_) bind(c)
+        use iso_c_binding, only: c_double, c_int
+        implicit none
+      
+        ! manifest start
+        ! args
+        real(c_double), intent(in) :: x
+        integer(c_int), intent(in) :: flag ! logical
+        real(c_double), intent(out) :: out_
+        ! manifest end
+      
+      
+      
+      
+        call wrap(x, out_)
+      
+        contains
+          subroutine inc(n, res)
+            use iso_c_binding, only: c_double
+            implicit none
+      
+            real(c_double), intent(in) :: n
+            real(c_double), intent(out) :: res
+      
+      
+            res = (n + 1.0_c_double)
+          end subroutine
+          subroutine wrap(v, res)
+            use iso_c_binding, only: c_double
+            implicit none
+      
+            real(c_double), intent(in) :: v
+            real(c_double), intent(out) :: res
+            real(c_double) :: v__local_
+      
+            v__local_ = v
+            if ((flag/=0)) then
+              block
+                real(c_double) :: btmp1_
+      
+                call inc(v__local_, btmp1_)
+      
+                v__local_ = btmp1_
+              end block
+            else
+              v__local_ = (v__local_ + 2.0_c_double)
+            end if
+            res = v__local_
+          end subroutine
+      end subroutine
+    Code
+      cat(cwrapper)
+    Output
+      #define R_NO_REMAP
+      #include <R.h>
+      #include <Rinternals.h>
+      
+      
+      extern void fn(
+        const double* const x__,
+        const int* const flag__,
+        double* const out___);
+      
+      SEXP fn_(SEXP _args) {
+        // x
+        _args = CDR(_args);
+        SEXP x = CAR(_args);
+        if (TYPEOF(x) != REALSXP) {
+          Rf_error("typeof(x) must be 'double', not '%s'", Rf_type2char(TYPEOF(x)));
+        }
+        const double* const x__ = REAL(x);
+        const R_xlen_t x__len_ = Rf_xlength(x);
+        
+        // flag
+        _args = CDR(_args);
+        SEXP flag = CAR(_args);
+        if (TYPEOF(flag) != LGLSXP) {
+          Rf_error("typeof(flag) must be 'logical', not '%s'", Rf_type2char(TYPEOF(flag)));
+        }
+        const int* const flag__ = LOGICAL(flag);
+        const R_xlen_t flag__len_ = Rf_xlength(flag);
+        
+        if (x__len_ != 1)
+          Rf_error("length(x) must be 1, not %0.f",
+                    (double)x__len_);
+        if (flag__len_ != 1)
+          Rf_error("length(flag) must be 1, not %0.f",
+                    (double)flag__len_);
+        const R_xlen_t out___len_ = (1);
+        SEXP out_ = PROTECT(Rf_allocVector(REALSXP, out___len_));
+        double* out___ = REAL(out_);
+        
+        fn(x__, flag__, out___);
+        
+        UNPROTECT(1);
+        return out_;
+      }
+

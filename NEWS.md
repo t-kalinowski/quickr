@@ -1,5 +1,9 @@
 # quickr (development version)
 
+- A local function now keeps changes to its arguments across loop iterations
+  and starts each branch with the incoming value. For example, applying
+  `v <- inc(v)` three times in a loop now increments `v` three times.
+
 - Reads and replacements such as `x[(1L)]` and `x[i] <- v` now compile
   when `x` has length one and `i` is a valid scalar index. Literal starts
   of `seq()` and literal indices repeated a positive number of times by
