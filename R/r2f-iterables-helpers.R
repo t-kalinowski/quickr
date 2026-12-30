@@ -240,16 +240,10 @@ seq_like_parse <- function(name, args, scope) {
 }
 
 # Translate a seq-like call to Fortran.
-# Used by: r2f-sequences.R, r2f_for_iterable()
-seq_like_r2f <- function(
-  name,
-  args,
-  scope,
-  ...,
-  hoist,
-  use,
-  reversed = FALSE
-) {
+# Used by: r2f-sequences.R
+seq_like_r2f <- function(name, args, scope, ..., hoist, use) {
+  reversed <- use == "reverse_loop"
+  loop <- use %in% c("loop", "reverse_loop")
   info <- seq_like_parse(name, args, scope)
   kind <- info$kind
   len_expr <- info$len_expr %||% NA_integer_
@@ -280,7 +274,7 @@ seq_like_r2f <- function(
         stop("non-integer seq()'s not implemented yet.")
       }
 
-      if (kind == "seq" && isTRUE(reversed)) {
+      if (kind == "seq" && reversed) {
         if (!passes_as_scalar(from@value) || !passes_as_scalar(to@value)) {
           stop("seq() iterable bounds must be scalars")
         }
@@ -311,7 +305,7 @@ seq_like_r2f <- function(
         to = n,
         by = Fortran("1", Variable("integer")),
         len_expr = len_expr,
-        omit_step = !isTRUE(reversed)
+        omit_step = !reversed
       )
     },
     seq_along = {
@@ -330,7 +324,7 @@ seq_like_r2f <- function(
         to = Fortran(end, Variable("integer")),
         by = Fortran("1", Variable("integer")),
         len_expr = len_expr,
-        omit_step = !isTRUE(reversed)
+        omit_step = !reversed
       )
     },
     stop("unsupported iterable: ", kind, call. = FALSE)
@@ -362,7 +356,7 @@ seq_like_r2f <- function(
   if (is.null(len_expr) || is_scalar_na(len_expr)) {
     len_expr <- NA_integer_
   }
-  if (!use %in% c("loop", "index") && dim_is_one(len_expr)) {
+  if (!loop && use != "index" && dim_is_one(len_expr)) {
     # Keep a vector for assignment and a scalar for reads that drop
     # the axis. A literal 1 in a declaration denotes scalar storage.
     idx <- as.character(cast_subscript_to_integer(from))
@@ -371,7 +365,7 @@ seq_like_r2f <- function(
   }
   val <- Variable("integer", list(len_expr))
 
-  if (isTRUE(reversed)) {
+  if (reversed) {
     last <- glue("{from} + (({to} - {from}) / {by}) * {by}")
     start <- last
     end <- from
@@ -383,7 +377,7 @@ seq_like_r2f <- function(
     step <- by
   }
 
-  if (use == "loop") {
+  if (loop) {
     fr <- if (omit_step) {
       glue("{start}, {end}")
     } else {
@@ -486,68 +480,46 @@ check_subscript_range_bounds <- function(info, from, to, by_f, hoist, scope) {
   invisible(NULL)
 }
 
-# Unwrap a for-loop iterable, handling rev() calls.
-# Used by: r2f-control-flow.R
-r2f_unwrap_for_iterable <- function(iterable) {
-  reversed <- FALSE
-  repeat {
-    while (
-      is_call(iterable, quote(`(`)) &&
-        length(iterable) == 2L
-    ) {
-      iterable <- iterable[[2L]]
-    }
-    if (is_call(iterable, quote(rev)) && length(iterable) == 2L) {
-      reversed <- !reversed
-      iterable <- iterable[[2L]]
-      next
-    }
-    break
+# Resolve the source before binding the loop variable. A builtin range
+# supplies bounds. A local call supplies values, even when named seq_len.
+lower_for_source <- function(original, scope, ..., hoist) {
+  source <- unwrap_parens(original)
+  reverse <- FALSE
+  while (is_builtin_call(source, "rev", scope) && length(source) == 2L) {
+    reverse <- !reverse
+    source <- unwrap_parens(source[[2L]])
   }
-
-  list(iterable = iterable, reversed = reversed)
-}
-
-# Translate a for-loop iterable to Fortran.
-# Used by: r2f-control-flow.R
-r2f_for_iterable <- function(iterable, scope, ...) {
-  original <- iterable
-  unwrapped <- r2f_unwrap_for_iterable(iterable)
-  iterable <- unwrapped$iterable
-  reversed <- unwrapped$reversed
-
-  stop_unsupported <- function(x) {
-    stop(
-      "unsupported iterable in for(): ",
-      deparse1(x),
-      "\nSupported: `<symbol>`, `a:b`, `seq(from, to, by)`, `seq_len(n)`, `seq_along(x)`.",
-      call. = FALSE
+  if (is_builtin_call(source, c(":", "seq", "seq_len", "seq_along"), scope)) {
+    bounds <- r2f(
+      source,
+      scope,
+      ...,
+      hoist = hoist,
+      use = if (reverse) "reverse_loop" else "loop"
     )
+    return(list(bounds = bounds))
   }
 
-  if (is.symbol(iterable)) {
-    stop_unsupported(original)
+  if (is.symbol(source)) {
+    name <- as.character(source)
+    values <- hoist$read_variable(name, scope)
+    if (!inherits(values, Variable)) {
+      stop("could not resolve iterable in for(): ", name, call. = FALSE)
+    }
+    if (is.null(values@mode)) {
+      stop("could not infer iterable type in for(): ", name, call. = FALSE)
+    }
+  } else {
+    callee <- if (is.call(source)) unwrap_parens(source[[1L]])
+    if (!is.symbol(callee) || is.null(resolve_local_closure(callee, scope))) {
+      stop(
+        "unsupported iterable in for(): ",
+        deparse1(original),
+        "\nSupported: a symbol, a local call, `a:b`, `seq(from, to, by)`, `seq_len(n)`, `seq_along(x)`.",
+        call. = FALSE
+      )
+    }
+    values <- r2f(source, scope, ..., hoist = hoist)@value
   }
-  if (!is.call(iterable) || !is.symbol(iterable[[1L]])) {
-    stop_unsupported(original)
-  }
-
-  name <- as.character(iterable[[1L]])
-  supported <- c(":", "seq", "seq_len", "seq_along")
-  if (!name %in% supported) {
-    stop_unsupported(original)
-  }
-
-  if (!reversed) {
-    return(r2f(iterable, scope, ..., use = "loop"))
-  }
-
-  seq_like_r2f(
-    name,
-    as.list(iterable)[-1L],
-    scope,
-    ...,
-    use = "loop",
-    reversed = TRUE
-  )
+  list(values = values, reverse = reverse)
 }

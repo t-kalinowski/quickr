@@ -172,30 +172,11 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
     assignment_fortran_name(var, scope)
   }
 
-  iterable_info <- r2f_unwrap_for_iterable(iterable)
-  iterable_unwrapped <- iterable_info$iterable
-  iterable_reversed <- isTRUE(iterable_info$reversed)
   parallel <- take_parallel(hoist)
+  source <- lower_for_source(iterable, scope, ..., hoist = hoist)
 
-  # Value iteration: `for (x in foo) { ... }`
-  if (is.symbol(iterable_unwrapped)) {
-    iterable_name <- as.character(iterable_unwrapped)
-    iterable_var <- hoist$read_variable(iterable_name, scope)
-    if (!inherits(iterable_var, Variable)) {
-      stop(
-        "could not resolve iterable in for(): ",
-        iterable_name,
-        call. = FALSE
-      )
-    }
-    if (is.null(iterable_var@mode)) {
-      stop(
-        "could not infer iterable type in for(): ",
-        iterable_name,
-        call. = FALSE
-      )
-    }
-
+  if (!is.null(source$values)) {
+    values <- source$values
     if (inherits(existing, Variable) && !passes_as_scalar(existing)) {
       stop(
         "for-loop variable must be scalar when iterating values: ",
@@ -204,45 +185,49 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
       )
     }
 
-    loop_var <- existing %||% Variable(mode = iterable_var@mode)
+    loop_var <- existing %||% Variable(mode = values@mode)
     loop_var@name <- var_name
     if (identical(loop_var@mode, "logical") && !inherits(existing, Variable)) {
-      loop_var@logical_as_int <- logical_as_int(iterable_var)
+      loop_var@logical_as_int <- logical_as_int(values)
     }
     loop_var@modified <- TRUE
     scope[[var]] <- loop_var
 
-    iterable_tmp <- scope_unique_var(
-      scope,
-      mode = iterable_var@mode,
-      dims = iterable_var@dims,
-      logical_as_int = logical_as_int(iterable_var)
-    )
-    iterable_tmp_assign <- glue("{iterable_tmp@name} = {iterable_var@name}")
-
+    # Preserve a named source across writes in the body. A local call has
+    # already produced a private result in the enclosing statement's block.
+    if (!values@is_temporary) {
+      saved <- scope_unique_var(
+        scope,
+        mode = values@mode,
+        dims = values@dims,
+        logical_as_int = logical_as_int(values)
+      )
+      hoist$emit(glue("{saved@name} = {values@name}"))
+      values <- saved
+    }
     idx <- scope_unique_var(scope, "integer")
-    end <- if (passes_as_scalar(iterable_var)) {
+    end <- if (passes_as_scalar(values)) {
       "1_c_int"
     } else {
-      glue("size({iterable_tmp@name})")
+      glue("size({values@name})")
     }
 
-    element_designator <- if (passes_as_scalar(iterable_var)) {
-      iterable_tmp@name
-    } else if (iterable_var@rank == 1L) {
-      glue("{iterable_tmp@name}({idx@name})")
+    element_designator <- if (passes_as_scalar(values)) {
+      values@name
+    } else if (values@rank == 1L) {
+      glue("{values@name}({idx@name})")
     } else {
       subs <- linear_subscripts_from_1d(
-        iterable_tmp@name,
-        iterable_var@rank,
+        values@name,
+        values@rank,
         Fortran(idx@name, idx)
       )
-      glue("{iterable_tmp@name}({str_flatten_commas(subs)})")
+      glue("{values@name}({str_flatten_commas(subs)})")
     }
 
     element_expr <- element_designator
     if (identical(loop_var@mode, "logical")) {
-      element_is_int <- logical_as_int(iterable_tmp)
+      element_is_int <- logical_as_int(values)
       target_is_int <- logical_as_int(loop_var)
       if (target_is_int && !element_is_int) {
         element_expr <- glue("merge(1_c_int, 0_c_int, {element_expr})")
@@ -264,7 +249,7 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
       compiled$body
     )
 
-    loop_header <- if (iterable_reversed) {
+    loop_header <- if (source$reverse) {
       glue("do {idx@name} = {end}, 1_c_int, -1_c_int")
     } else {
       glue("do {idx@name} = 1_c_int, {end}")
@@ -272,7 +257,6 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
 
     return(Fortran(glue(
       "
-      {iterable_tmp_assign}
       {str_flatten_lines(compiled$directives$prefix, loop_header)}
       {indent(loop_stmts)}
       end do
@@ -285,7 +269,6 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
   loop_var <- Variable(mode = "integer", name = var_name)
   scope[[var]] <- loop_var
 
-  iterable <- r2f_for_iterable(iterable, scope, ..., hoist = hoist)
   # Fortran advances a DO variable once more after the final iteration and
   # forbids assignments to it inside the body. Keep the R binding separate
   # so it retains the body's last value, including changes made before
@@ -315,7 +298,7 @@ r2f_handlers[["for"]] <- function(args, scope, ..., hoist = NULL) {
     compiled$body
   }
 
-  loop_header <- glue("do {index@name} = {iterable}")
+  loop_header <- glue("do {index@name} = {source$bounds}")
   Fortran(glue(
     "{str_flatten_lines(compiled$directives$prefix, loop_header)}
     {indent(loop_body)}

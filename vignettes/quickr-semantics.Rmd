@@ -597,6 +597,10 @@ remain unchanged.
 
 ### Serial loop variables
 
+A loop evaluates its sequence once, before assigning the loop variable.
+With a local definition `seq_len <- function(n) c(4L, 5L, 6L)`, the loop
+`for (i in rev(seq_len(3L)))` visits 6, 5 and 4 in that order.
+
 A serial `for` loop leaves its variable at the value from the last executed
 iteration. Assigning to that variable inside the body does not change the
 sequence being traversed. For example, after `for (i in 1:3) i <- i + 10L`,
