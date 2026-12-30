@@ -7,61 +7,38 @@ is_literal_zero_divisor <- function(x) {
   is_scalar_atomic(x) && !is.na(x) && x == 0
 }
 
-r2f_handlers[["+"]] <- function(args, scope, ..., hoist = NULL) {
-  # Support both binary and unary plus
-  if (length(args) == 1L) {
-    x <- r2f(args[[1L]], scope, ..., hoist = hoist)
-    # R: +TRUE is 1L
-    x <- cast_to_mode(x, arith_join_mode(x), "unary +")
-    Fortran(glue("(+{x})"), infer_result_variable(x@value))
-  } else {
-    .[left, right] <- lower_elementwise_operands(
+register_r2f_handler(
+  c("+", "-", "*"),
+  function(args, scope, ..., hoist, request) {
+    op <- request$op
+    if (length(args) == 1L && op != "*") {
+      use <- if (request$use == "reduction") "reduction" else "value"
+      x <- r2f(args[[1L]], scope, ..., hoist = hoist, use = use)
+      mask <- x@mask
+      x <- cast_to_mode(x, arith_join_mode(x), paste0("unary ", op))
+      return(Fortran(
+        glue("({op}{x})"),
+        infer_result_variable(x@value),
+        mask = mask
+      ))
+    }
+
+    .[left, right, mask] <- lower_selection_pair(
       args,
       scope,
       ...,
-      hoist = hoist
+      hoist = hoist,
+      request = request
     )
-    .[left, right] <- promote_arith_pair(left, right, "+")
+    .[left, right] <- promote_arith_pair(left, right, op)
     .[left, right] <- conform_elementwise_operands(left, right, hoist, scope)
     Fortran(
-      glue("({left} + {right})"),
-      infer_result_variable(left@value, right@value)
+      glue("({left} {op} {right})"),
+      infer_result_variable(left@value, right@value),
+      mask = mask
     )
   }
-}
-
-r2f_handlers[["-"]] <- function(args, scope, ..., hoist = NULL) {
-  # Support both binary and unary minus
-  if (length(args) == 1L) {
-    x <- r2f(args[[1L]], scope, ..., hoist = hoist)
-    # R: -TRUE is -1L
-    x <- cast_to_mode(x, arith_join_mode(x), "unary -")
-    Fortran(glue("(-{x})"), infer_result_variable(x@value))
-  } else {
-    .[left, right] <- lower_elementwise_operands(
-      args,
-      scope,
-      ...,
-      hoist = hoist
-    )
-    .[left, right] <- promote_arith_pair(left, right, "-")
-    .[left, right] <- conform_elementwise_operands(left, right, hoist, scope)
-    Fortran(
-      glue("({left} - {right})"),
-      infer_result_variable(left@value, right@value)
-    )
-  }
-}
-
-r2f_handlers[["*"]] <- function(args, scope = NULL, ..., hoist = NULL) {
-  .[left, right] <- lower_elementwise_operands(args, scope, ..., hoist = hoist)
-  .[left, right] <- promote_arith_pair(left, right, "*")
-  .[left, right] <- conform_elementwise_operands(left, right, hoist, scope)
-  Fortran(
-    glue("({left} * {right})"),
-    infer_result_variable(left@value, right@value)
-  )
-}
+)
 
 r2f_handlers[["/"]] <- function(args, scope = NULL, ..., hoist = NULL) {
   .[left, right] <- lower_elementwise_operands(args, scope, ..., hoist = hoist)

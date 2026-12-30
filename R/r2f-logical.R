@@ -36,150 +36,65 @@ register_r2f_handler(
 )
 
 
-lower_comparison_operands <- function(args, scope, op, ..., hoist = NULL) {
-  .[left, right] <- lower_elementwise_operands(args, scope, ..., hoist = hoist)
-  if (
-    op %in%
-      c("<", "<=", ">", ">=") &&
-      "complex" %in% c(left@value@mode, right@value@mode)
-  ) {
-    stop("invalid comparison with complex values", call. = FALSE)
-  }
-  .[left, right] <- promote_arith_pair(left, right, "comparison")
-  conform_elementwise_operands(
-    left,
-    right,
-    hoist,
-    scope,
-    scalarize_one_by_one = FALSE
-  )
-}
-
-r2f_handlers[["<"]] <- function(args, scope, ..., hoist = NULL) {
-  .[left, right] <- lower_comparison_operands(
-    args,
-    scope,
-    "<",
-    ...,
-    hoist = hoist
-  )
-  value <- infer_result_variable(left@value, right@value)
-  value@mode <- "logical"
-  Fortran(glue("({left} < {right})"), value)
-}
-
-r2f_handlers[["<="]] <- function(args, scope, ..., hoist = NULL) {
-  .[left, right] <- lower_comparison_operands(
-    args,
-    scope,
-    "<=",
-    ...,
-    hoist = hoist
-  )
-  value <- infer_result_variable(left@value, right@value)
-  value@mode <- "logical"
-  Fortran(glue("({left} <= {right})"), value)
-}
-
-r2f_handlers[[">"]] <- function(args, scope, ..., hoist = NULL) {
-  .[left, right] <- lower_comparison_operands(
-    args,
-    scope,
-    ">",
-    ...,
-    hoist = hoist
-  )
-  value <- infer_result_variable(left@value, right@value)
-  value@mode <- "logical"
-  Fortran(glue("({left} > {right})"), value)
-}
-
-r2f_handlers[[">="]] <- function(args, scope, ..., hoist = NULL) {
-  .[left, right] <- lower_comparison_operands(
-    args,
-    scope,
-    ">=",
-    ...,
-    hoist = hoist
-  )
-  value <- infer_result_variable(left@value, right@value)
-  value@mode <- "logical"
-  Fortran(glue("({left} >= {right})"), value)
-}
-
-r2f_handlers[["=="]] <- function(args, scope, ..., hoist = NULL) {
-  .[left, right] <- lower_comparison_operands(
-    args,
-    scope,
-    "==",
-    ...,
-    hoist = hoist
-  )
-  value <- infer_result_variable(left@value, right@value)
-  value@mode <- "logical"
-  Fortran(glue("({left} == {right})"), value)
-}
-
-r2f_handlers[["!="]] <- function(args, scope, ..., hoist = NULL) {
-  .[left, right] <- lower_comparison_operands(
-    args,
-    scope,
-    "!=",
-    ...,
-    hoist = hoist
-  )
-  value <- infer_result_variable(left@value, right@value)
-  value@mode <- "logical"
-  Fortran(glue("({left} /= {right})"), value)
-}
-
-lower_logical_operands <- function(args, scope, op, ..., hoist = NULL) {
-  .[left, right] <- lower_elementwise_operands(args, scope, ..., hoist = hoist)
-  for (operand in list(left, right)) {
-    if (operand@value@mode != "logical") {
-      stop(
-        paste0("`", op, "` requires logical operands"),
-        call. = FALSE
-      )
+register_r2f_handler(
+  c("<", "<=", ">", ">=", "==", "!="),
+  function(args, scope, ..., hoist, request) {
+    op <- request$op
+    .[left, right, mask] <- lower_selection_pair(
+      args,
+      scope,
+      ...,
+      hoist = hoist,
+      request = request
+    )
+    if (
+      op %in%
+        c("<", "<=", ">", ">=") &&
+        "complex" %in% c(left@value@mode, right@value@mode)
+    ) {
+      stop("invalid comparison with complex values", call. = FALSE)
     }
+    .[left, right] <- promote_arith_pair(left, right, "comparison")
+    .[left, right] <- conform_elementwise_operands(
+      left,
+      right,
+      hoist,
+      scope,
+      scalarize_one_by_one = FALSE
+    )
+    if (op == "!=") {
+      op <- "/="
+    }
+    value <- infer_result_variable(left@value, right@value, mode = "logical")
+    Fortran(glue("({left} {op} {right})"), value, mask = mask)
   }
-  left <- booleanize_logical_as_int(left)
-  right <- booleanize_logical_as_int(right)
-  .[left, right] <- conform_elementwise_operands(
-    left,
-    right,
-    hoist,
-    scope,
-    scalarize_one_by_one = FALSE
-  )
-  list(left, right)
-}
+)
 
-r2f_handlers[["&"]] <- function(args, scope, ..., hoist = NULL) {
-  .[left, right] <- lower_logical_operands(
-    args,
-    scope,
-    "&",
-    ...,
-    hoist = hoist
-  )
-  value <- infer_result_variable(left@value, right@value)
-  value@mode <- "logical"
-  Fortran(glue("{left} .and. {right}"), value)
-}
-
-r2f_handlers[["|"]] <- function(args, scope, ..., hoist = NULL) {
-  .[left, right] <- lower_logical_operands(
-    args,
-    scope,
-    "|",
-    ...,
-    hoist = hoist
-  )
-  value <- infer_result_variable(left@value, right@value)
-  value@mode <- "logical"
-  Fortran(glue("{left} .or. {right}"), value)
-}
+register_r2f_handler(
+  c("&", "|"),
+  function(args, scope, ..., hoist, request) {
+    .[left, right, mask] <- lower_selection_pair(
+      args,
+      scope,
+      ...,
+      hoist = hoist,
+      request = request
+    )
+    if (left@value@mode != "logical" || right@value@mode != "logical") {
+      stop("`", request$op, "` requires logical operands", call. = FALSE)
+    }
+    .[left, right] <- conform_elementwise_operands(
+      booleanize_logical_as_int(left),
+      booleanize_logical_as_int(right),
+      hoist,
+      scope,
+      scalarize_one_by_one = FALSE
+    )
+    op <- if (request$op == "&") ".and." else ".or."
+    value <- infer_result_variable(left@value, right@value, mode = "logical")
+    Fortran(glue("{left} {op} {right}"), value, mask = mask)
+  }
+)
 
 # ---- scalar short-circuit operators: && and || ----
 

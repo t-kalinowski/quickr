@@ -1,46 +1,11 @@
 # r2f-reductions-helpers.R
 # Generic helpers for reduction operations.
 
-# Create a hoist context for masking in reduction intrinsics.
-# Used by: r2f-reductions.R
-create_mask_hoist <- function() {
-  .hoisted_mask <- NULL
-  .conflict <- FALSE
-
-  try_set <- function(mask) {
-    stopifnot(inherits(mask, Fortran), mask@value@mode == "logical")
-    mask <- booleanize_logical_as_int(mask)
-    # each hoist can only accept one mask.
-    if (is.null(.hoisted_mask)) {
-      .hoisted_mask <<- mask
-      return(TRUE)
-    }
-    # if the mask is identical, we accept it.
-    if (identical(.hoisted_mask, mask)) {
-      return(TRUE)
-    }
-    # can't hoist this mask.
-    .conflict <<- TRUE
-    FALSE
-  }
-
-  get_hoisted <- function() .hoisted_mask
-  has_conflict <- function() .conflict
-
-  environment()
-}
-
-# A nested reduction owns its mask. Passing just this operand's hoist
-# avoids inheriting a second mask from the enclosing reduction.
-lower_masked_reduction_arg <- function(arg, scope, mask_hoist, hoist) {
-  x <- r2f(arg, scope, hoist = hoist, hoist_mask = mask_hoist$try_set)
-  if (mask_hoist$has_conflict()) {
-    stop(
-      "reduction expressions only support a single logical mask",
-      call. = FALSE
-    )
-  }
-  x
+lower_reduction_arg <- function(arg, scope, hoist) {
+  x <- r2f(arg, scope, hoist = hoist, use = "reduction")
+  mask <- x@mask
+  x@mask <- NULL
+  list(value = x, mask = mask)
 }
 
 # Convert a linear 1D index to multi-dimensional subscripts.

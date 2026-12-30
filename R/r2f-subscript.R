@@ -103,13 +103,23 @@ subscript_is_scalar_noop <- function(base_value, idxs) {
     passes_as_scalar(idxs[[1L]]@value)
 }
 
+# Materialize the selected values in R order before a consumer reorders
+# elements or an intervening write can change the data or the mask.
+pack_selection <- function(x) {
+  source <- if (passes_as_scalar(x@value)) glue("[{x}]") else x
+  Fortran(
+    glue("pack({source}, {x@mask})"),
+    Variable(x@value@mode, dims = NA, logical_as_int = x@logical_as_int)
+  )
+}
+
 # --- Handlers ---
 
 r2f_handlers[["["]] <- function(
   args,
   scope,
   ...,
-  hoist_mask = function(mask) FALSE,
+  request,
   hoist = NULL
 ) {
   # Only a subset of R's x[...] features can be translated here. `...`
@@ -140,16 +150,11 @@ r2f_handlers[["["]] <- function(
       idxs[[1]]@value@mode == "logical" &&
       idxs[[1]]@value@rank == var@value@rank
   ) {
-    mask <- idxs[[1]]
-    mask <- booleanize_logical_as_int(mask)
-    if (hoist_mask(mask)) {
+    var@mask <- booleanize_logical_as_int(idxs[[1L]])
+    if (request$use == "reduction") {
       return(var)
     }
-    source <- if (passes_as_scalar(var@value)) glue("[{var}]") else var
-    return(Fortran(
-      glue("pack({source}, {mask})"),
-      Variable(var@value@mode, dims = NA)
-    ))
+    return(pack_selection(var))
   }
 
   if (subscript_is_scalar_noop(var@value, idxs)) {

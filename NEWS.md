@@ -1,5 +1,9 @@
 # quickr (development version)
 
+- `sum(rev(x[keep]))` now reverses the selected elements. In
+  `sum(x[keep] + change())` the selection uses the values of both `x` and
+  `keep` from before the call to `change()`.
+
 - A local function now keeps changes to its arguments across loop iterations
   and starts each branch with the incoming value. For example, applying
   `v <- inc(v)` three times in a loop now increments `v` three times.

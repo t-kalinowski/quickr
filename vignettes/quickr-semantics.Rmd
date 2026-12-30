@@ -713,6 +713,10 @@ This also applies to arguments of `sum()`, `prod()`, `min()`, `max()`,
 In `min(x[mask], change())`, the first argument uses both `x` and `mask`
 as they were before the call to `change()`.
 
+`sum(rev(x[keep]))` reverses the selected values. In
+`sum(x[keep] + change())`, the call can change `keep` or `x`, and the
+addition still uses the elements selected before the call.
+
 The first argument of `crossprod()`, `tcrossprod()`, `outer()`, `%o%`,
 `solve()`, `forwardsolve()` and `backsolve()` keeps its value across calls
 in the second argument. In `qr.solve(a, b, tol)`, R evaluates `a` and

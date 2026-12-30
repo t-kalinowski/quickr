@@ -205,6 +205,9 @@ Fortran := new_class(
     # A triplet in an array designator has scalar bounds. Its spelling
     # cannot be used as a standalone Fortran expression.
     section = new_property(NULL | class_list),
+    # A reduction can keep a logical subscript with its operand. Refer
+    # to Fortran by name because the class is still being defined.
+    mask = NULL | new_external_class("quickr", "Fortran"),
 
     r = new_property(
       NULL | class_language | class_atomic | class_function,

@@ -67,22 +67,15 @@ register_r2f_handler(
     empty_extrema_message <- "min()/max() of empty inputs are not supported"
 
     reduce_arg <- function(arg, arg_hoist) {
-      mask_hoist <- create_mask_hoist()
-      x <- lower_masked_reduction_arg(
-        arg,
-        scope,
-        mask_hoist,
-        arg_hoist
-      )
-      hoisted_mask <- mask_hoist$get_hoisted()
-      mask_condition <- if (!is.null(hoisted_mask)) {
+      .[x, mask] <- lower_reduction_arg(arg, scope, arg_hoist)
+      mask_condition <- if (!is.null(mask)) {
         if (
-          passes_as_scalar(hoisted_mask@value) &&
-            !renders_as_array_constructor(hoisted_mask)
+          passes_as_scalar(mask@value) &&
+            !renders_as_array_constructor(mask)
         ) {
-          as.character(hoisted_mask)
+          as.character(mask)
         } else {
-          glue("any({hoisted_mask})")
+          glue("any({mask})")
         }
       }
       nonempty <- TRUE
@@ -90,9 +83,9 @@ register_r2f_handler(
       if (
         call_name %in%
           c("min", "max") &&
-          (!x@value@is_scalar || !is.null(hoisted_mask))
+          (!x@value@is_scalar || !is.null(mask))
       ) {
-        if (!is.null(hoisted_mask)) {
+        if (!is.null(mask)) {
           nonempty <- mask_condition
           empty_condition <- glue(".not. ({nonempty})")
         } else {
@@ -137,7 +130,7 @@ register_r2f_handler(
         sprintf("%s()", call_name)
       )
       out <- if (x@value@is_scalar) {
-        if (!is.null(hoisted_mask) && call_name %in% c("sum", "prod")) {
+        if (!is.null(mask) && call_name %in% c("sum", "prod")) {
           # A false mask selects no values. Retain the reduction's identity
           # with a scalar selection, without allocating an array to reduce.
           identity <- if (call_name == "prod") 1 else 0
@@ -158,10 +151,10 @@ register_r2f_handler(
         }
       } else {
         s <- glue(
-          if (is.null(hoisted_mask)) {
+          if (is.null(mask)) {
             "{intrinsic}({x})"
           } else {
-            "{intrinsic}({x}, mask = {hoisted_mask})"
+            "{intrinsic}({x}, mask = {mask})"
           }
         )
         Fortran(s, Variable(x@value@mode))
@@ -270,23 +263,15 @@ register_r2f_handler(
     }
 
     reduce_arg <- function(arg, arg_hoist) {
-      mask_hoist <- create_mask_hoist()
-      x <- lower_masked_reduction_arg(
-        arg,
-        scope,
-        mask_hoist,
-        arg_hoist
-      )
+      .[x, mask] <- lower_reduction_arg(arg, scope, arg_hoist)
 
       if (!identical(x@value@mode, "logical")) {
         stop("any()/all() only implemented for logical", call. = FALSE)
       }
 
-      hoisted_mask <- mask_hoist$get_hoisted()
-
       # Scalar logical: any(x) == x, all(x) == x
       if (x@value@is_scalar) {
-        if (is.null(hoisted_mask)) {
+        if (is.null(mask)) {
           # `c(FALSE)` lowers to a 1-element Fortran array constructor
           # (`[.false.]`) but any()/all() must still return scalars.
           if (renders_as_array_constructor(x)) {
@@ -304,11 +289,11 @@ register_r2f_handler(
         # Conversely, literal masks like `c(FALSE)` compile to array constructors
         # (e.g. `[ .false. ]`) and must be reduced to a scalar condition.
         mask_is_scalar <-
-          !is.null(hoisted_mask@value) &&
-          passes_as_scalar(hoisted_mask@value) &&
-          !renders_as_array_constructor(hoisted_mask)
+          !is.null(mask@value) &&
+          passes_as_scalar(mask@value) &&
+          !renders_as_array_constructor(mask)
 
-        mask_len1 <- is_declared_len1(hoisted_mask)
+        mask_len1 <- is_declared_len1(mask)
 
         if (!mask_is_scalar && !mask_len1) {
           stop(
@@ -318,12 +303,12 @@ register_r2f_handler(
         }
 
         mask_scalar <- if (mask_is_scalar) {
-          glue("{hoisted_mask}")
+          glue("{mask}")
         } else {
-          glue("any({hoisted_mask})")
+          glue("any({mask})")
         }
 
-        # When `[` hoists a scalar mask (x[mask] -> x with a hoisted mask),
+        # When `[` supplies a scalar mask,
         # we must preserve empty-selection semantics:
         # - any(logical(0)) == FALSE
         # - all(logical(0)) == TRUE
@@ -339,7 +324,7 @@ register_r2f_handler(
         ))
       }
 
-      x_expr <- if (is.null(hoisted_mask)) {
+      x_expr <- if (is.null(mask)) {
         glue("{x}")
       } else {
         # Avoid `pack()` temporaries. For a mask-selected subset:
@@ -351,12 +336,12 @@ register_r2f_handler(
         # array constructor (`[ .true. ]`). In R, this is recycled as a scalar
         # mask, so we must scalarize it to keep elementwise ops conformable.
         mask_ctor_len1 <-
-          renders_as_array_constructor(hoisted_mask) &&
-          is_declared_len1(hoisted_mask)
+          renders_as_array_constructor(mask) &&
+          is_declared_len1(mask)
         mask_expr <- if (mask_ctor_len1) {
-          glue("any({hoisted_mask})")
+          glue("any({mask})")
         } else {
-          glue("{hoisted_mask}")
+          glue("{mask}")
         }
         if (identical(call_name, "any")) {
           glue("(({x}) .and. ({mask_expr}))")
