@@ -160,3 +160,27 @@ test_that("runif reads the count and lower bound before a call changes them", {
   expect_identical(.Random.seed, after)
   expect_translation_snapshots(fn)
 })
+
+test_that("shape inquiries evaluate inline random draws", {
+  fn <- function(n, take) {
+    declare(type(n = integer(1)), type(take = logical(1)))
+    fixed <- length(runif(3L))
+    dynamic <- length(runif(n))
+    total <- 0L
+    if (take) {
+      for (i in seq_along(runif(2L))) {
+        total <- total + i
+      }
+    }
+    next_draw <- runif(1L)
+    list(fixed, dynamic, total, next_draw)
+  }
+  expect_translation_snapshots(fn)
+  qfn <- quick(fn)
+  for (take in c(FALSE, TRUE)) {
+    expected <- set_seed_and_call(fn, 3L, take)
+    seed <- .Random.seed
+    expect_identical(set_seed_and_call(qfn, 3L, take), expected)
+    expect_identical(.Random.seed, seed)
+  }
+})

@@ -463,6 +463,10 @@ result that R rejects as computationally singular.
 
 ### `runif()` bound differences
 
+`length(runif(3L))` consumes three draws, just like saving the vector
+before taking its length. The same applies to `seq_along(runif(n))`.
+A skipped branch consumes no draws.
+
 Use a nonnegative scalar count and scalar bounds with `runif()`. R also
 accepts a vector count and recycled vector bounds; these forms are not
 supported reliably by quickr and are not consistently rejected.

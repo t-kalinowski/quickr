@@ -315,7 +315,7 @@ seq_like_r2f <- function(
       )
     },
     seq_along = {
-      x <- r2f(info$arg, scope, ..., hoist = hoist)
+      x <- lower_shape_operand(info$arg, scope, ..., hoist = hoist)
       if (is.null(x@value)) {
         stop("seq_along() argument must have a value")
       }
@@ -323,7 +323,7 @@ seq_like_r2f <- function(
       end <- if (passes_as_scalar(x@value)) {
         "1"
       } else {
-        glue("size({shape_operand(x)})")
+        glue("size({x})")
       }
       list(
         from = Fortran("1", Variable("integer")),
