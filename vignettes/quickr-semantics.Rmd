@@ -640,6 +640,19 @@ including `sapply()` callbacks. Remove the parallel declaration to accumulate
 serially; explicit parallel reductions are not yet supported.
 
 Independent array-element writes such as `out[i] <- x[i] * 2` remain supported.
+Inside a closure, `x[i] <<- 9` followed by `y[i] <<- x[i]` in the same
+iteration stores 9 in `y[i]` when `x` refers to the enclosing array.
+If a prior local assignment created a copy, the read uses that copy.
+
+For a loop known to run once, `x[1L] <<- 9` followed by
+`x[1L] <- x[1L] + 1` makes the first local value 10 when `x` still
+refers to the enclosing array. The enclosing value stays at 9.
+If the loop may run more than once, quickr rejects writes to both
+the enclosing array and a local copy that the loop may create.
+The first local edit copies the whole array, so a write to a different
+element in another iteration can change the result. Use a serial loop
+or create the local copy before the parallel loop.
+
 An `sapply()` callback can also initialize and update its own local accumulator:
 
 ```{r}
@@ -680,6 +693,55 @@ Each iteration reads the value left by the previous iteration. For example,
 `for (i in seq_along(v)) v[i] <- v[i] + 1` updates every element of the
 local argument. A skipped loop or an untaken assignment leaves the incoming
 value available. These local updates leave the caller's array unchanged.
+
+The same rule applies to a captured array that a loop edits locally.
+For example, `x[1L] <<- 9` before the loop makes the first increment start
+at 9, even if a pair of braces groups the update and the loop.
+If a loop always overwrites the whole variable before it is read,
+the first assignment can give the local a different shape. For example,
+`for (i in seq_len(1L)) x <- 1` followed by `x` returns a scalar even
+when the enclosing `x` is an array. So does `repeat { x <- 1; break }`
+followed by `x`. A `break` or `next` before the assignment can leave
+the incoming value visible.
+
+Until an assignment to the local runs, reads see the enclosing value.
+For example, after `if (flag) x <- 9` and then `x <<- 8`, reading `x`
+inside the closure gives 9 when `flag` is true and 8 when it is false.
+The enclosing `x` is 8 in both cases. If `x` is a local array declared
+with `type(x = double(NA))` in the enclosing function, a call that resizes
+`x` also changes the length seen by the closure until it makes its own
+local copy. If `x` starts with three elements, `x[1L] <- 1` followed by
+`x <<- c(10, 20)` leaves the local length at three. Both
+`length(double(length(x)))` and `saved <- double(length(x))` followed by
+`length(saved)` give three. Without the local edit both give two.
+If the first assignment to `saved` is skipped, a later
+`saved <- double(length(x))` allocates it using the length at that point.
+The same applies when a call or an `sapply()` result first supplies the
+length of a local declared with an `NA` axis.
+
+Scalar counts follow the same rule. After `if (flag) k <- 3L` and
+`k <<- 9L`, `y <- integer(k)` creates three elements if the local
+assignment ran and nine otherwise. Later changes to `k` leave
+`length(y)` unchanged. The closure can return this length or use `y`
+in another call. Returning `y` itself requires the caller to supply
+storage of the right size. For `make <- function(n) integer(n)`, the call
+`make(k)` supplies the count `k`. If the caller would have to infer the size
+from a count computed only inside the closure, quickr reports a
+translation error.
+
+An assignment to the whole local array can also change its length
+when the enclosing declaration has an `NA` axis. For example, if
+`x` starts as `c(1, 2, 3)`, then `if (flag) x <- c(10, 20)` followed
+by `x[1L] <<- 9` leaves `sum(x)` at 30 when the assignment runs and
+14 when it is skipped. A fill, local call or `sapply()` can supply
+the new extent. The rank must stay the same.
+
+The right side of an assignment runs before the local binding changes.
+For example, let `change <- function(value) { x <<- 5; value }`. If
+`x <- change(x)` is the first local assignment to `x`, the bare argument
+still refers to the enclosing variable when `change` reads it. The result
+is 5. If an earlier assignment made `x` local, the call reads that local
+value instead.
 
 When a local call or an `sapply()` callback reads its destination, quickr
 keeps the old value available until the result is complete. For example,

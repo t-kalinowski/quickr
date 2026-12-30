@@ -31,14 +31,23 @@ compile_internal_subroutine <- function(
 
   stmts <- closure_statements(closure_obj@fun)
   check_optional_initialization(stmts, optional_args)
+  incoming <- c(formal_vars, scope_vars(scope_root(proc_scope)))
+  copies <- control_flow_locals(stmts, incoming, proc_scope)
   inits <- bind_closure_formals(
     formal_vars,
     optional_args,
-    control_flow_formals(stmts, names(formal_vars)),
+    names(copies),
     formal_scope,
     proc_scope
   )
-  result <- lower_closure_body(stmts, proc_scope, res_var, allow_void_return)
+  captures <- setdiff(names(copies), names(formal_vars))
+  bindings <- bind_captures(stmts, copies[captures], proc_scope)
+  result <- lower_closure_body(
+    bindings$stmts,
+    proc_scope,
+    res_var,
+    allow_void_return
+  )
   finalize_optional_arguments(optional_args, formal_scope, proc_scope)
 
   res_name <- if (!is.null(result$var)) result$var@name
@@ -48,10 +57,10 @@ compile_internal_subroutine <- function(
     optional_args,
     res_name
   )
-  body <- str_flatten_lines(inits, result$code)
+  body <- str_flatten_lines(inits, bindings$inits, result$code)
   list(
     name = proc_name,
-    definition = closure_definition(decls, body),
+    definition = closure_definition(decls, body, bindings$targets),
     res_var = result$var,
     result_dims = result$source_dims,
     uses_errors = scope_uses_errors(proc_scope),
@@ -63,11 +72,15 @@ compile_internal_subroutine <- function(
 }
 
 closure_statements <- function(fun) {
-  expr <- body(fun)
-  if (!is_call(expr, "{")) {
-    return(list(expr))
+  # Braces in a sequence introduce neither a binding nor a control-flow
+  # boundary. Keep each statement's position for capture initialization.
+  statements <- function(expr) {
+    if (!is_call(expr, "{")) {
+      return(list(expr))
+    }
+    unlist(lapply(as.list(expr)[-1L], statements), recursive = FALSE)
   }
-  stmts <- as.list(expr)[-1L]
+  stmts <- statements(body(fun))
   if (!length(stmts)) {
     stop("closure body must not be empty")
   }
@@ -349,15 +362,34 @@ closure_declarations <- function(
   } else {
     setNames(list(proc_scope[[res_name]]), res_name)
   }
+  # A bare argument can see a write to the host through another name.
+  # Declare both sides as targets. INTENT(IN) would let a compiler reuse
+  # the argument's value from before the write, including after forwarding.
+  aliases <- character()
+  writes <- scope_state(proc_scope)$host_writes
+  for (name in names(vars_formals)) {
+    binding <- vars_formals[[name]]@argument_binding
+    if (is.null(binding)) {
+      next
+    }
+    host <- possible_host_binding(binding)
+    if (has_binding(writes, host)) {
+      aliases[[name]] <- host$scope[[host$name]]@name
+    }
+  }
+
   dummy_args <- c(vars_formals, out_arg)
   decls <- c(
     map_chr(names(dummy_args), function(name) {
       intent <- if (identical(name, res_name)) {
         "intent(out)"
-      } else if (name %in% optional_args) {
-        "intent(in), optional"
+      } else if (name %in% names(aliases)) {
+        "target"
       } else {
         "intent(in)"
+      }
+      if (name %in% optional_args) {
+        intent <- paste0(intent, ", optional")
       }
       emit_decl_line(
         dummy_args[[name]],
@@ -371,12 +403,13 @@ closure_declarations <- function(
   list(
     args = c(map_chr(vars_formals, \(var) var@name), res_name),
     vars = c(dummy_args, locals),
+    targets = unname(aliases),
     code = decls,
     local_bindings = unlist(lapply(locals, \(var) var@r_name))
   )
 }
 
-closure_definition <- function(decls, body_code) {
+closure_definition <- function(decls, body_code, targets) {
   used_iso_bindings <- iso_c_binding_symbols(
     vars = decls$vars,
     body_code = body_code,
@@ -391,6 +424,7 @@ closure_definition <- function(decls, body_code) {
 
   list(
     signature = str_flatten_commas(decls$args),
+    targets = c(targets, decls$targets),
     body = str_flatten_lines(
       indent(str_flatten_lines(use_iso, "implicit none"), 2),
       "",

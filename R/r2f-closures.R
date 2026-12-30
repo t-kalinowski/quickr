@@ -109,15 +109,13 @@ emit_closure_call <- function(
 # A result temporary needs extents in the caller's scope. A dummy refers
 # to the argument at this call, even if its name shadows another array.
 # A capture can be used directly only if the same binding is visible.
+# A callback has no single actual argument that can size all its results.
 closure_result_dims <- function(dims, call_info, scope) {
   if (!length(dims)) {
     return(dims)
   }
-  actuals <- setNames(
-    call_info$args_f,
-    map_chr(call_info$formal_vars, \(var) var@name)
-  )
   root <- scope_root(scope)
+  formal_names <- map_chr(call_info$formal_vars, \(var) var@name)
   argument_dim <- function(var, axis) {
     if (!is.null(var@name) && !var@is_temporary) {
       return(storage_dimension_view(var)@dims[[axis]])
@@ -131,28 +129,42 @@ closure_result_dims <- function(dims, call_info, scope) {
     var@dims[[axis]]
   }
 
-  resolve <- function(dim) {
-    if (is_call(dim, "quickr_storage_dim")) {
-      name <- dim[[2L]]
-      arg <- actuals[[name]]
-      if (!is.null(arg)) {
-        return(argument_dim(arg@value, dim[[3L]]))
-      }
-      host <- scope_fortran_binding(name, root)
-      if (
-        !is.null(host) && identical(host, scope_fortran_binding(name, scope))
-      ) {
-        return(dim)
-      }
-      # Strip storage confined to the callee, retaining its source shape.
-      return(resolve(dim[[4L]]))
+  caller_value <- function(dim) {
+    name <- dim[[2L]]
+    axis <- dim[[3L]]
+    if (is.null(axis) && is_scalar_na(dim[[4L]])) {
+      return(NULL)
     }
-    if (is.call(dim)) {
-      return(as.call(lapply(as.list(dim), resolve)))
+    index <- match(name, formal_names)
+    if (!is.na(index)) {
+      if (is.null(axis)) {
+        return(r2size(call_info$args_expr[[index]], scope))
+      }
+      return(argument_dim(call_info$args_f[[index]]@value, axis))
     }
-    dim
+    host <- scope_fortran_binding(name, root)
+    if (!is.null(host) && identical(host, scope_fortran_binding(name, scope))) {
+      return(dim)
+    }
+    NULL
   }
-  lapply(dims, resolve)
+  lookup <- function(dim) {
+    value <- caller_value(dim)
+    if (!is.null(dim[[3L]])) {
+      return(value)
+    }
+    # A count computed only inside the procedure cannot size the storage
+    # passed to it. An unchanged scalar dummy takes the caller's value.
+    if (is.null(value) || is_scalar_na(value)) {
+      stop(
+        "closure result dimensions must be known to the caller",
+        call. = FALSE
+      )
+    }
+    # A one-element result still needs an array dummy.
+    if (dim_is_one(value)) call("+", 0L, 1L) else value
+  }
+  lapply(dims, declared_dim, lookup)
 }
 
 compile_closure_call <- function(
@@ -199,12 +211,13 @@ compile_closure_call <- function(
   }
 
   dims <- closure_result_dims(proc$result_dims, call_info, scope)
-  tmp <- hoist$declare_tmp(mode = res_var@mode, dims = dims)
+  # Argument reads can associate a pointer that supplies an extent.
+  tmp <- hoist$declare_tmp_at_point(mode = res_var@mode, dims = dims)
   # A nested procedure may forward the stored dimensions to its caller.
   # At the outermost level the expression can supply a C output or a
   # prologue allocation, where the local array may not yet exist.
   if (identical(scope, scope_root(scope))) {
-    tmp@dims <- res_var@dims
+    tmp@dims <- lapply(dims, declared_dim)
   }
   call_stmt <- emit_closure_call(proc, call_info, scope, hoist, tmp@name)
   if (position != "statement") {
@@ -246,12 +259,24 @@ compile_closure_call_assignment <- function(
   )
   if (is.null(target@mode)) {
     target@mode <- proc$res_var@mode
-    target@dims <- proc$res_var@dims
+    dims <- closure_result_dims(proc$result_dims, call_info, scope)
+    target@dims <- if (scope_is_closure(scope)) {
+      dims
+    } else {
+      lapply(dims, declared_dim)
+    }
     target@logical_as_int <- proc$res_var@logical_as_int
   }
 
   inputs <- unlist(call_info$arg_bindings, recursive = FALSE, use.names = FALSE)
-  out <- assignment_output(target, scope, hoist, proc, inputs)
+  out <- assignment_output(
+    target,
+    scope,
+    hoist,
+    proc,
+    result_dims = closure_result_dims(proc$result_dims, call_info, scope),
+    arguments = inputs
+  )
   code <- emit_closure_call(proc, call_info, scope, hoist, out$name, out$post)
   finish_assignment(target, code, scope)
 }

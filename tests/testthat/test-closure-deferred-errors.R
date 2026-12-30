@@ -30,6 +30,24 @@ closure_error_bodies <- alist(
   }
 )
 
+expect_lazy_closure_error <- function(fn, diagnostic) {
+  qfn <- quick(fn)
+  withr::local_seed(153)
+
+  expected <- fn(FALSE)
+  expected_seed <- .Random.seed
+  set.seed(153)
+  expect_identical(qfn(FALSE), expected)
+  expect_identical(.Random.seed, expected_seed)
+
+  set.seed(153)
+  expect_error(fn(TRUE), diagnostic, fixed = TRUE)
+  expected_seed <- .Random.seed
+  set.seed(153)
+  expect_error(qfn(TRUE), diagnostic, fixed = TRUE)
+  expect_identical(.Random.seed, expected_seed)
+}
+
 for (i in seq_along(closure_error_bodies)) {
   case <- names(closure_error_bodies)[[i]]
   test_that(paste("lazy closure errors retain effects in", case), {
@@ -39,23 +57,23 @@ for (i in seq_along(closure_error_bodies)) {
       flag && predicate()
     }))
     diagnostic <- c("abs", "abs", "abs", "sentinel")[[i]]
-    qfn <- quick(fn)
-    withr::local_seed(153)
-
-    expected <- fn(FALSE)
-    expected_seed <- .Random.seed
-    set.seed(153)
-    expect_identical(qfn(FALSE), expected)
-    expect_identical(.Random.seed, expected_seed)
-
-    set.seed(153)
-    expect_error(fn(TRUE), diagnostic, fixed = TRUE)
-    expected_seed <- .Random.seed
-    set.seed(153)
-    expect_error(qfn(TRUE), diagnostic, fixed = TRUE)
-    expect_identical(.Random.seed, expected_seed)
+    expect_lazy_closure_error(fn, diagnostic)
   })
 }
+
+test_that("a lazy closure runs earlier draws before an invalid loop", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)))
+    predicate <- function() {
+      draw <- runif(1)
+      for (i in seq(1L, 2L, by = 0L)) {}
+      TRUE
+    }
+    flag && predicate()
+  }
+  expect_translation_snapshots(fn)
+  expect_lazy_closure_error(fn, "invalid '(to - from)/by'")
+})
 
 test_that("short-circuit predicates allow void tail-call chains", {
   fn <- function(flag) {

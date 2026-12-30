@@ -1247,11 +1247,11 @@
           real(c_double), allocatable :: btmp4_(:)
       
           allocate(btmp2_(x__len_))
-          allocate(btmp3_(size(x, 1, kind=c_ptrdiff_t)))
           allocate(btmp4_(x__len_))
           btmp2_ = x
           call first(btmp1_)
           btmp4_ = x
+          allocate(btmp3_(size(x, 1, kind=c_ptrdiff_t)))
           call positive(btmp3_)
           if (quickr_err_msg(1) /= c_null_char) return
           out_ = [ btmp2_(btmp1_), sum(btmp4_, mask = btmp3_) ]

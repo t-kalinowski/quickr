@@ -123,7 +123,13 @@ emit_local_decls <- function(vars, scope) {
     } else {
       "explicit"
     }
-    emit_decl_line(var, scope, shape = shape)
+    if (is.null(var@capture_storage)) {
+      return(emit_decl_line(var, scope, shape = shape))
+    }
+    pointer <- if (passes_as_scalar(var)) "pointer" else "pointer, contiguous"
+    local <- emit_decl_line(var, scope, pointer, "assumed")
+    var@name <- var@capture_storage@name
+    str_flatten_lines(local, emit_decl_line(var, scope, "target", shape))
   })
 }
 
@@ -195,11 +201,17 @@ subroutine_manifest <- function(scope, returns) {
 
   vars <- lapply(bindings, subroutine_declaration, scope, inputs, outputs)
   declarations <- map_chr(vars, \(var) var$code)
+  # Emitted procedures can point at a host binding or alias it via a dummy.
+  procedures <- unlist(scope_state(scope)$internal_procs, recursive = FALSE)
+  targets <- unique(unlist(lapply(procedures, `[[`, "targets")))
   sections <- compact(list(
     sizes = sizes,
     error = if (include_errors) quickr_error_manifest_lines(),
     args = declarations[names(args)],
-    locals = declarations[setdiff(names(vars), names(args))]
+    locals = declarations[setdiff(names(vars), names(args))],
+    targets = if (length(targets)) {
+      glue("target :: {str_flatten_commas(targets)}")
+    }
   ))
   manifest <- imap(sections, \(lines, category) {
     str_flatten_lines(paste("!", category), lines)
@@ -269,7 +281,15 @@ dims2f_eval_base_env[["as.integer"]] <- function(x) glue("int({x})")
 dims2f_eval_base_env[["quickr_as_integer"]] <- dims2f_eval_base_env[[
   "as.integer"
 ]]
-dims2f_eval_base_env[["quickr_storage_dim"]] <- function(name, axis, declared) {
+dims2f_eval_base_env[["quickr_storage_dim"]] <- function(
+  name,
+  axis,
+  declared,
+  at_use = FALSE
+) {
+  if (is.null(axis)) {
+    return(name)
+  }
   glue("size({name}, {axis}, kind=c_ptrdiff_t)")
 }
 dims2f_eval_base_env[["quickr_seq_length"]] <- function(from, to, by) {
@@ -321,21 +341,12 @@ dims2f_eval_base_env[["max"]] <- function(...) {
 resolve_storage_dims <- function(dims, visible) {
   stopifnot(is.list(dims), is.character(visible))
   visible <- tolower(visible)
+  # A result can outlive the block or procedure storage that computed it.
+  # Keep the nearest storage visible to its new owner.
   in_scope <- function(dim) {
-    if (
-      is_call(dim, "quickr_storage_dim") &&
-        !tolower(dim[[2L]]) %in% visible
-    ) {
-      # A result can outlive the block or procedure storage that computed it.
-      # Its declaration keeps the nearest dimension visible to its new owner.
-      return(in_scope(dim[[4L]]))
-    }
-    if (is.call(dim)) {
-      return(as.call(lapply(as.list(dim), in_scope)))
-    }
-    dim
+    if (tolower(dim[[2L]]) %in% visible) dim
   }
-  lapply(dims, in_scope)
+  lapply(dims, declared_dim, in_scope)
 }
 
 dims2f <- function(dims, scope) {

@@ -660,12 +660,12 @@
           real(c_double), allocatable :: btmp3_(:)
       
           allocate(btmp1_(size(x, 1, kind=c_ptrdiff_t)))
-          allocate(btmp2_(size(x, 1, kind=c_ptrdiff_t)))
-          allocate(btmp3_(size(x, 1, kind=c_ptrdiff_t)))
           call step(x, btmp1_)
           if (quickr_err_msg(1) /= c_null_char) return
+          allocate(btmp2_(size(x, 1, kind=c_ptrdiff_t)))
           call step((x + 1.0_c_double), btmp2_)
           if (quickr_err_msg(1) /= c_null_char) return
+          allocate(btmp3_(size(x, 1, kind=c_ptrdiff_t)))
           call outer(y, x, btmp3_)
           if (quickr_err_msg(1) /= c_null_char) return
           out_ = ((sum(btmp1_) + sum(btmp2_)) + sum(btmp3_))
@@ -700,9 +700,9 @@
               real(c_double), allocatable :: btmp2_(:)
       
               allocate(btmp1_(size(a, 1, kind=c_ptrdiff_t)))
-              allocate(btmp2_(size(a, 1, kind=c_ptrdiff_t)))
               call step(a, btmp1_)
               if (quickr_err_msg(1) /= c_null_char) return
+              allocate(btmp2_(size(a, 1, kind=c_ptrdiff_t)))
               call step((a + 1.0_c_double), btmp2_)
               if (quickr_err_msg(1) /= c_null_char) return
               if (size(btmp1_, kind=c_ptrdiff_t) /= size(btmp2_, kind=c_ptrdiff_t)) then

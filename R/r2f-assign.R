@@ -35,52 +35,6 @@ assignment_extract_fallthrough <- function(rhs) {
   NULL
 }
 
-# Array RHS assignments allocate deferred locals automatically in Fortran.
-# A scalar fill has only shape metadata, so allocate its requested shape
-# explicitly, retaining existing storage when the extents already match.
-allocate_deferred_fill <- function(target, value, hoist, scope) {
-  dims <- vapply(
-    value@value@dims,
-    function(dim) {
-      if (is_scalar_na(dim) || !dim_guard_spellable(dim, scope)) {
-        stop(
-          "a deferred local fill requires known result extents",
-          call. = FALSE
-        )
-      }
-      expr <- dims2f(list(dim), scope)
-      # A storage inquiry such as length(out) must run before deallocation.
-      if (target@name %in% dimension_symbols(dim, include_storage = TRUE)) {
-        return(as.character(materialize_via_hoist(
-          expr,
-          "integer",
-          NULL,
-          hoist,
-          integer_kind = "c_ptrdiff_t"
-        )))
-      }
-      if (nzchar(expr)) expr else "1"
-    },
-    character(1L)
-  )
-  mismatches <- vapply(
-    seq_along(dims),
-    function(axis) {
-      glue("size({target@name}, {axis}, kind=c_ptrdiff_t) /= ({dims[[axis]]})")
-    },
-    character(1L)
-  )
-  condition <- paste(mismatches, collapse = " .or. ")
-  hoist$emit(glue(
-    "
-    if (allocated({target@name})) then
-      if ({condition}) deallocate({target@name})
-    end if
-    if (.not. allocated({target@name})) allocate({target@name}({str_flatten_commas(dims)}))
-    "
-  ))
-}
-
 # Both <- and <<- can replace a deferred array with a new shape. The
 # caller resolves the binding and owns any update to its scope.
 prepare_reassignment <- function(name, target, value, scope, hoist) {
@@ -100,7 +54,7 @@ prepare_reassignment <- function(name, target, value, scope, hoist) {
       Fortran(as.character(value), Variable(value@value@mode)),
       hoist
     )
-    allocate_deferred_fill(target, value, hoist, scope)
+    allocate_to_shape(target, value@value@dims, hoist, scope)
     S7_data(value) <- as.character(scalar)
   }
   value
@@ -129,19 +83,52 @@ assignment_result <- function(target, dims = target@dims) {
 
 # A procedure's output cannot alias its inputs or host accesses. Copy the
 # result back only after the call (or all callback iterations) succeeds.
-assignment_output <- function(target, scope, hoist, proc, arguments = list()) {
+assignment_output <- function(
+  target,
+  scope,
+  hoist,
+  proc,
+  result_dims,
+  arguments = list()
+) {
   binding <- list(scope = scope, name = target@r_name)
   accesses <- c(proc$host_reads, proc$host_writes, arguments)
-  if (!has_binding(accesses, binding)) {
+  if (is.null(target@capture_storage) && !has_binding(accesses, binding)) {
+    prepare_local_output(target, scope, hoist, result_dims)
     return(list(name = target@name, post = ""))
   }
-  # The dimension variables may have changed since the target was allocated.
-  tmp <- hoist$declare_tmp(
+  # An existing array supplies a fixed output shape. A resizable copy
+  # instead takes its shape from the call or callback that fills it.
+  dims <- if (is_deferred_local(target)) {
+    # The result is written as an array, including a single callback.
+    # A literal dimension of 1 would declare the temporary as a scalar.
+    if (length(result_dims) == 1L && dim_is_one(result_dims[[1L]])) {
+      list(call("+", 0L, 1L))
+    } else {
+      result_dims
+    }
+  } else {
+    storage_dimension_view(target)@dims
+  }
+  tmp <- hoist$declare_tmp_at_point(
     mode = target@mode,
-    dims = storage_dimension_view(target)@dims,
+    dims = dims,
     logical_as_int = logical_as_int(target)
   )
-  list(name = tmp@name, post = glue("{target@name} = {tmp@name}"))
+  list(name = tmp@name, post = assign_local_value(target, tmp@name, scope))
+}
+
+# A whole value can replace the private array directly. For a broadcast,
+# prepare_reassignment() has already allocated its requested shape.
+assign_local_value <- function(target, value, scope) {
+  storage <- target@capture_storage
+  if (!is.null(storage) && !openmp_shares_captures(scope)) {
+    return(glue(
+      "{storage@name} = {value}
+       {target@name} => {storage@name}"
+    ))
+  }
+  local_write(target, glue("{target@name} = {value}"), scope)
 }
 
 finish_assignment <- function(target, code, scope) {
@@ -248,7 +235,9 @@ register_r2f_handler(
     }
 
     lower <- if (existing_binding) lower_r2f_operand_in_order else r2f
-    value <- if (dest_supported_for_call(rhs)) {
+    # A direct writer runs in the RHS hoist, before a conditional local
+    # has detached from the host. Finish that expression in a temporary.
+    value <- if (is.null(var@capture_storage) && dest_supported_for_call(rhs)) {
       lower(rhs, scope, ..., hoist = hoist, use = "assignment", dest = var)
     } else {
       lower(rhs, scope, ..., hoist = hoist, use = "assignment")
@@ -270,6 +259,7 @@ register_r2f_handler(
       var@input_shape <- value@value@input_shape
       var@logical_as_int <- value@logical_as_int
       var@r <- value@r
+      if (value@scalar_fill) prepare_local_output(var, scope, hoist)
     } else {
       value <- prepare_reassignment(name, var, value, scope, hoist)
     }
@@ -281,7 +271,8 @@ register_r2f_handler(
       scope[[name]] <- var
       return(Fortran(""))
     }
-    finish_assignment(var, glue("{var@name} = {value}"), scope)
+    write <- assign_local_value(var, value, scope)
+    finish_assignment(var, write, scope)
   }
 )
 
@@ -331,7 +322,8 @@ compile_subset_assignment <- function(args, scope, ..., hoist, target) {
     lhs$target,
     value@value
   )
-  Fortran(str_flatten_lines(lhs$pre, glue("{lhs$lhs} = {value}"), lhs$post))
+  code <- str_flatten_lines(lhs$pre, glue("{lhs$lhs} = {value}"), lhs$post)
+  Fortran(local_write(lhs$target, code, scope))
 }
 
 register_r2f_handler(

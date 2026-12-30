@@ -484,6 +484,9 @@
         ! args
         real(c_double), intent(in out) :: x(x__len_)
         real(c_double), intent(out) :: out(x__len_)
+      
+        ! targets
+        target :: x
         ! manifest end
       
       
@@ -516,7 +519,7 @@
             use iso_c_binding, only: c_double, c_int, c_ptrdiff_t
             implicit none
       
-            real(c_double), intent(in) :: values(:)
+            real(c_double), target :: values(:)
             real(c_double), intent(out) :: res(:)
             real(c_double) :: ctmp1_(size(values, 1, kind=c_ptrdiff_t))
             integer(c_int) :: ctmp2_

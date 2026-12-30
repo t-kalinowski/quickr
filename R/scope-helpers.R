@@ -81,7 +81,7 @@ scope_procedure_vars <- function(scope) {
 # Resolve dimensions against this variable's storage, retaining the previous
 # expression for declarations outside its scope and the C bridge. Each stored
 # copy gets its own size inquiry, even if its source later changes shape.
-storage_dimension_view <- function(var) {
+storage_dimension_view <- function(var, at_use = FALSE) {
   stopifnot(inherits(var, Variable), !is.null(var@name))
   var@dims <- lapply(seq_along(var@dims), function(axis) {
     dim <- var@dims[[axis]]
@@ -93,7 +93,16 @@ storage_dimension_view <- function(var) {
     ) {
       dim
     } else {
-      call("quickr_storage_dim", var@name, as.integer(axis), dim)
+      query <- call("quickr_storage_dim", var@name, as.integer(axis), dim)
+      # A statement can allocate the array or associate its pointer.
+      # Keep that timing as other variables inherit the inquiry.
+      if (
+        at_use ||
+          (!is.null(var@capture_storage) && var@capture_storage@deferred)
+      ) {
+        query$at_use <- TRUE
+      }
+      query
     }
   })
   var
@@ -125,6 +134,11 @@ scope_read_variable <- function(name, scope, var = get0(name, scope)) {
         var@input_shape <- lapply(seq_len(var@rank), function(axis) {
           list(variable = name, axis = axis)
         })
+      }
+      # A fixed capture and its private copy always have the same shape.
+      # A resizable capture must use the pointer associated at this read.
+      if (!is.null(var@capture_storage) && !var@capture_storage@deferred) {
+        return(var)
       }
       if (
         identical(scope_kind(owner), "closure_formals") || has_storage_dims(var)

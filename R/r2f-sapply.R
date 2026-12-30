@@ -83,7 +83,7 @@ compile_sapply_assignment <- function(
     if (is.null(iterable_val@value) || is.null(iterable_val@value@mode)) {
       stop("sapply() iterable must have a value")
     }
-    iterable_value <- iterable_val@value
+    iterable_value <- iterable_storage_view(iterable_val@value)
 
     iterable_len_expr <- value_length_expr(iterable_value)
 
@@ -139,7 +139,8 @@ compile_sapply_assignment <- function(
     out_dims <- if (res_var@rank == 0L) {
       list(iterable_len_expr)
     } else {
-      c(res_var@dims, list(iterable_len_expr))
+      dims <- closure_result_dims(proc$result_dims, NULL, scope)
+      c(lapply(dims, declared_dim), list(iterable_len_expr))
     }
     out_var@mode <- res_var@mode
     out_var@dims <- out_dims
@@ -148,7 +149,16 @@ compile_sapply_assignment <- function(
 
   proc <- scope_register_call(scope, proc)
 
-  out <- assignment_output(out_var, scope, hoist, proc)
+  out <- assignment_output(
+    out_var,
+    scope,
+    hoist,
+    proc,
+    result_dims = c(
+      closure_result_dims(proc$result_dims, NULL, scope),
+      list(iterable_len_expr)
+    )
+  )
   out_target <- out$name
 
   if (!index_iterable) {
@@ -157,15 +167,24 @@ compile_sapply_assignment <- function(
     # through forwarded formals and shadowed names retain their meaning.
     reuse_iterable <- !is.null(iterable_binding) &&
       !identical(iterable_value@name, out_target) &&
-      !has_binding(proc$host_writes, iterable_binding)
+      !has_binding(proc$host_writes, possible_host_binding(iterable_binding))
     if (reuse_iterable) {
       iterable_storage <- iterable_value
+    } else if (needs_local_extent(iterable_value@dims)) {
+      # Snapshot the current input inside the statement. Array assignment
+      # supplies the shape and the block releases it after the last call.
+      iterable_storage <- hoist$declare_tmp(
+        mode = iterable_value@mode,
+        dims = rep(list(NA_integer_), iterable_value@rank)
+      )
     } else {
       iterable_storage <- scope_unique_var(
         scope,
         mode = iterable_value@mode,
         dims = iterable_value@dims
       )
+    }
+    if (!reuse_iterable) {
       iterable_tmp_assign <- glue("{iterable_storage@name} = {iterable_val}")
     }
     bounds <- if (passes_as_scalar(iterable_value)) {

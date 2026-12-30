@@ -47,6 +47,16 @@ flatten_to_vector <- function(x, scope, hoist) {
   Fortran(glue("reshape({x}, [{len_str}])"), out_val)
 }
 
+# A deferred local supplies its iteration count after allocation. Both
+# the loop and any callback output must use the stored length.
+iterable_storage_view <- function(value) {
+  if (!value@is_external && has_self_size_dims(value)) {
+    storage_dimension_view(value, at_use = TRUE)
+  } else {
+    value
+  }
+}
+
 # Compute the length expression for a Variable value.
 # Used by: seq_like_r2f(), compile_sapply_assignment()
 value_length_expr <- function(value) {
@@ -313,7 +323,8 @@ seq_like_r2f <- function(name, args, scope, ..., hoist, use) {
       if (is.null(x@value)) {
         stop("seq_along() argument must have a value")
       }
-      len_expr <- defuse_numeric_literals(value_length_expr(x@value))
+      source <- iterable_storage_view(x@value)
+      len_expr <- defuse_numeric_literals(value_length_expr(source))
       end <- if (passes_as_scalar(x@value)) {
         "1"
       } else {
@@ -482,14 +493,25 @@ check_subscript_range_bounds <- function(info, from, to, by_f, hoist, scope) {
 
 # Resolve the source before binding the loop variable. A builtin range
 # supplies bounds. A local call supplies values, even when named seq_len.
-lower_for_source <- function(original, scope, ..., hoist) {
+resolve_for_source <- function(original, scope) {
   source <- unwrap_parens(original)
   reverse <- FALSE
   while (is_builtin_call(source, "rev", scope) && length(source) == 2L) {
     reverse <- !reverse
     source <- unwrap_parens(source[[2L]])
   }
-  if (is_builtin_call(source, c(":", "seq", "seq_len", "seq_along"), scope)) {
+  ranges <- c(":", "seq", "seq_len", "seq_along")
+  kind <- if (is_builtin_call(source, ranges, scope)) {
+    as.character(source[[1L]])
+  } else {
+    "values"
+  }
+  list(source = source, reverse = reverse, kind = kind)
+}
+
+lower_for_source <- function(original, scope, ..., hoist) {
+  .[source, reverse, kind] <- resolve_for_source(original, scope)
+  if (kind != "values") {
     bounds <- r2f(
       source,
       scope,

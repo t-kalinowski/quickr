@@ -4,6 +4,12 @@ scope_in_openmp <- function(scope) {
   !is.null(scope_state(scope)$openmp)
 }
 
+# A loop with at most one iteration has no competing worker. It can
+# associate and detach a capture at the exact read or write, even in OpenMP.
+openmp_shares_captures <- function(scope) {
+  !is.null(scope_state(scope)$openmp$captures)
+}
+
 # Parallel iterations must be independent. Private copies do not reproduce
 # serial accumulation. Enclosing scalar accumulators are checked separately.
 register_openmp_private <- function(scope, name) {
@@ -13,6 +19,37 @@ register_openmp_private <- function(scope, name) {
     state$openmp$private <- union(state$openmp$private, name)
   }
   invisible()
+}
+
+# A worker must see writes to the host during its iteration. Prepare the
+# shared pointer once before the region, keeping its current association.
+register_openmp_capture_read <- function(scope, name, associate) {
+  state <- scope_state(scope)
+  if (is.null(state$openmp$captures[[name]])) {
+    state$openmp$captures[[name]] <- list(before = associate)
+  }
+}
+
+# A local write replaces any read-only preparation for this binding.
+# Copy once before the loop and reduce whether any worker wrote the copy.
+register_openmp_capture_write <- function(scope, var) {
+  state <- scope_state(scope)
+  name <- var@r_name
+  if (is.null(state$openmp$captures[[name]]$flag)) {
+    flag <- scope_unique_var(scope, "logical")@name
+    capture <- var@capture_storage
+    restore <- if (capture@deferred) {
+      glue("deallocate({capture@name})")
+    } else {
+      glue("{var@name} => {capture@host}")
+    }
+    state$openmp$captures[[name]] <- list(
+      flag = flag,
+      before = copy_capture(var, flag),
+      after = glue("if (.not. {flag}) {restore}")
+    )
+  }
+  state$openmp$captures[[name]]$flag
 }
 
 # Save the entry bindings before translation adds or updates loop locals.
@@ -84,8 +121,18 @@ check_openmp_accumulators <- function(body, scalars, private = character()) {
 # Generated procedures access captured storage through host association, even
 # when the caller uses an OpenMP private copy. Any captured scalar write can
 # race; the existing binding-based effect summary also includes nested calls.
-check_openmp_captured_writes <- function(writes) {
+check_openmp_captured_writes <- function(writes, captures = NULL) {
   for (binding in writes) {
+    # The first local edit copies the entire enclosing array. Even writes
+    # to different indices can change what another iteration copies.
+    if (!is.null(captures[[binding$name]]$flag)) {
+      stop(
+        "parallel()/omp() cannot write both the local and enclosing `",
+        binding$name,
+        "` in a loop that may repeat. Use a serial loop.",
+        call. = FALSE
+      )
+    }
     var <- get0(binding$name, binding$scope, inherits = FALSE)
     if (inherits(var, Variable) && passes_as_scalar(var)) {
       stop(
@@ -177,17 +224,25 @@ openmp_parallel_do <- function(private = NULL) {
 
 openmp_parallel_end <- function() "!$omp end parallel do"
 
-openmp_directives <- function(parallel, private = NULL) {
+openmp_directives <- function(parallel, private = NULL, captures = NULL) {
   if (is.null(parallel)) {
     return(list(prefix = NULL, suffix = NULL))
   }
   if (!identical(parallel$backend, "omp")) {
     stop("unsupported parallel backend: ", parallel$backend, call. = FALSE)
   }
-  list(
-    prefix = openmp_parallel_do(private = private),
-    suffix = openmp_parallel_end()
-  )
+  prefix <- openmp_parallel_do(private = private)
+  suffix <- openmp_parallel_end()
+  if (length(captures)) {
+    writes <- keep(captures, \(capture) !is.null(capture$flag))
+    if (length(writes)) {
+      flags <- str_flatten_commas(map_chr(writes, `[[`, "flag"))
+      prefix <- glue("{prefix} reduction(.or.: {flags})")
+      suffix <- str_flatten_lines(suffix, map_chr(writes, `[[`, "after"))
+    }
+    prefix <- str_flatten_lines(map_chr(captures, `[[`, "before"), prefix)
+  }
+  list(prefix = prefix, suffix = suffix)
 }
 
 openmp_fflags <- function() {

@@ -65,10 +65,17 @@ new_hoist <- function(
     h$has_runtime_guard <- FALSE
     h$pending_reads <- list()
     h$pending_rng <- FALSE
-    h$declare_tmp <- declare_tmp
+    h$declare_tmp <- function(mode, dims, ...) {
+      if (needs_local_extent(dims)) {
+        h$declare_tmp_at_point(mode, dims, ...)
+      } else {
+        declare_tmp(mode, dims, ...)
+      }
+    }
     h$allocation_guard_at_point <- allocation_guard_at_point
 
     h$read_binding <- function(binding) {
+      binding <- possible_host_binding(binding)
       if (identical(binding$scope, scope_root(procedure))) {
         h$pending_reads <- c(h$pending_reads, list(binding))
         scope_record_host_reads(procedure, list(binding))
@@ -81,6 +88,7 @@ new_hoist <- function(
       var <- scope_read_variable(name, lookup)
       if (inherits(var, Variable)) {
         h$read_binding(scope_variable_binding(name, lookup))
+        read_capture(var, procedure, h)
       }
       var
     }
@@ -96,8 +104,8 @@ new_hoist <- function(
       invisible()
     }
 
-    h$declare_tmp_at_point <- function(mode, dims, logical_as_int = FALSE) {
-      var <- declare_tmp(mode, dims, logical_as_int)
+    h$declare_tmp_at_point <- function(mode, dims, ...) {
+      var <- declare_tmp(mode, dims, ...)
       if (block_tmp_allocatable(var, block_scope)) {
         point_allocated <<- c(point_allocated, var@name)
         h$emit(glue("allocate({var@name}({dims2f(var@dims, block_scope)}))"))

@@ -1,5 +1,111 @@
 skip_on_cran()
 
+test_that("a parallel array edit takes one copy outside the loop", {
+  fn <- function(x, change) {
+    declare(type(x = double(n)), type(change = logical(1)))
+    edit <- function() {
+      declare(parallel())
+      for (i in seq_along(x)) {
+        if (change) {
+          x[i] <- x[i] + 1
+        }
+      }
+      x[1L] <<- 8
+      x
+    }
+    y <- edit()
+    list(x, y)
+  }
+  expect_translation_snapshots(fn)
+  skip_if_no_openmp()
+  x <- as.double(1:200)
+  expect_quick_identical(fn, list(x, TRUE), list(x, FALSE))
+})
+
+test_that("a parallel loop keeps private storage only after a local write", {
+  fn <- function(flag) {
+    declare(type(flag = logical(1)), type(x = double(NA)))
+    x <- c(1, 2, 3)
+    edit <- function() {
+      x <<- c(6, 7, 8, 9)
+      declare(parallel())
+      for (i in seq_along(x)) {
+        if (flag) x[i] <- x[i] + 1
+      }
+      x <<- c(10, 20)
+      sum(x) + length(x)
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  skip_if_no_openmp()
+  expect_quick_identical(fn, TRUE, FALSE)
+})
+
+test_that("parallel reads see same-iteration host writes until a local edit", {
+  fn <- function(local) {
+    declare(type(local = logical(1)), type(x = double(NA)))
+    x <- c(1, 2, 3)
+    y <- double(3)
+    edit <- function() {
+      if (local) {
+        x[1L] <- 4
+      }
+      declare(parallel())
+      for (i in seq_len(3L)) {
+        x[i] <<- 9
+        y[i] <<- x[i]
+      }
+      for (j in seq_len(2L)) {
+        x[1L] <- x[1L] + 1
+      }
+      sum(y)
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  skip_if_no_openmp()
+  expect_quick_identical(fn, FALSE, TRUE)
+})
+
+test_that("a parallel local edit sees a preceding write to the same host", {
+  fn <- function(x, flag) {
+    declare(type(x = double(3)), type(flag = logical(1)))
+    edit <- function() {
+      declare(parallel())
+      for (i in seq_len(1L)) {
+        x[1L] <<- 9
+        if (flag) x[1L] <- x[1L] + 1
+      }
+      x
+    }
+    edit()
+  }
+  expect_translation_snapshots(fn)
+  skip_if_no_openmp()
+  expect_quick_identical(fn, list(c(1, 2, 3), TRUE), list(c(1, 2, 3), FALSE))
+})
+
+test_that("parallel workers cannot race to copy a changing host", {
+  fn <- function(x) {
+    declare(type(x = double(n)))
+    change <- function(i) {
+      x[i] <<- 9
+      NULL
+    }
+    edit <- function() {
+      declare(parallel())
+      for (i in seq_along(x)) {
+        change(i)
+        x[i] <- x[i] + 1
+      }
+      x
+    }
+    edit()
+  }
+  expect_error(quick(fn), "both the local and enclosing `x`", fixed = TRUE)
+})
+
 test_that("declare(parallel()) and declare(omp()) parallelize loops", {
   skip_if_no_openmp()
 

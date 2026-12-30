@@ -240,7 +240,7 @@ blas_output_shape_checks <- function(dest, expected_dims, scope) {
       is.null(dest@name) ||
       is.null(expected_dims) ||
       dest@rank != length(expected_dims) ||
-      (!dest@is_external && has_self_size_dims(dest)) ||
+      is_deferred_local(dest) ||
       any(vapply(dest@dims, is_scalar_na, logical(1L)))
   ) {
     return(NULL)
