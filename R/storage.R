@@ -120,42 +120,20 @@ block_tmp_allocation_lines <- function(vars, scope) {
   unlist(allocs, use.names = FALSE)
 }
 
-# Ordinary assignments, including scalar fills, rely on storage supplied
-# by the prologue. Track them independently of the order of BLAS writes.
-record_ordinary_assignment <- function(var, scope) {
-  state <- scope_state(scope)
-  if (state$kind == "subroutine" && !var@is_external) {
-    state$ordinary_writes <- union(state$ordinary_writes, tolower(var@name))
+# The first writer can defer a dynamic local's allocation until after its
+# input guards. Any later matrix writer must also ensure storage before
+# checking its shape, since an earlier write may have been skipped.
+prepare_local_storage <- function(dest, scope, hoist, first_writer_allocates) {
+  if (first_writer_allocates) {
+    dest@allocate_at_write <- scope_kind(scope) == "subroutine" &&
+      !dest@is_external &&
+      is.na(var_element_count(dest)) &&
+      subroutine_local_allocatable(dest, scope)
   }
-  invisible()
-}
-
-# A conditional BLAS write may never run. Once we allocate at a write,
-# every later use as a BLAS destination needs the same allocation guard
-# before asking SIZE() for stored extents. Both reserved destinations
-# and existing bindings already mark return variables as external.
-allocate_blas_local <- function(dest, scope, hoist, at_point) {
-  state <- scope_state(scope)
-  name <- tolower(dest@name)
-  if (
-    state$kind != "subroutine" ||
-      (!at_point && !name %in% state$point_allocations) ||
-      dest@is_external ||
-      !is.na(var_element_count(dest)) ||
-      !subroutine_local_allocatable(dest, scope)
-  ) {
-    return(invisible())
+  if (dest@allocate_at_write) {
+    hoist$emit(glue(
+      "if (.not. allocated({dest@name})) allocate({dest@name}({dims2f(dest@dims, scope)}))"
+    ))
   }
-
-  state$point_allocations <- union(state$point_allocations, name)
-  hoist$emit(glue(
-    "if (.not. allocated({dest@name})) allocate({dest@name}({dims2f(dest@dims, scope)}))"
-  ))
-}
-
-# Only locals allocated exclusively by their writers can skip the prologue.
-needs_prologue_allocation <- function(var, scope) {
-  state <- scope_state(scope)
-  name <- tolower(var@name)
-  name %in% state$ordinary_writes || !name %in% state$point_allocations
+  dest
 }

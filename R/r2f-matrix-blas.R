@@ -355,7 +355,7 @@ resolve_blas_output <- function(
         logical_is_c_int = logical_is_c_int
       )
   ) {
-    allocate_blas_local(dest, scope, hoist, at_point && !length(shape_checks))
+    dest <- prepare_local_storage(dest, scope, hoist, new_dest && at_point)
     for (condition in shape_checks) {
       emit_quickr_error_if(
         condition,

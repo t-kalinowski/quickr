@@ -105,6 +105,9 @@ Variable := new_class(
 
     modified = prop_bool,
 
+    # Every writer so far can allocate this local before using its storage.
+    allocate_at_write = prop_bool,
+
     # Compiler-created storage cannot be a target of a closure's <<-.
     is_temporary = prop_bool,
 
