@@ -1,5 +1,8 @@
 # quickr (development version)
 
+- In `t(x) %*% b`, a local function named `t` now supplies the left operand.
+  Previously quickr could transpose `x` without calling the function.
+
 - `length(runif(n))` and `seq_along(runif(n))` consume the random draws
   even when the compiler can determine the length without them.
 

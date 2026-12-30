@@ -124,10 +124,7 @@ promote_arith_pair <- function(left, right, context = "arithmetic") {
 # dimensions keep matrix()'s normal materialization path. Extending this
 # optimization to those forms needs evaluation-order analysis and is deferred.
 match_scalar_matrix_fill <- function(e, scope) {
-  if (
-    !is_call(e, quote(matrix)) ||
-      inherits(get0("matrix", scope), LocalClosure)
-  ) {
+  if (!is_builtin_call(e, "matrix", scope)) {
     return(NULL)
   }
   mc <- tryCatch(match.call(matrix, e), error = function(...) NULL)

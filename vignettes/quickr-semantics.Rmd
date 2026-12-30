@@ -234,6 +234,9 @@ f(c(1, 10, 100), matrix(as.double(1:6), 3, 2))
 
 ### Matrix multiplication and linear algebra
 
+A local function named `t` takes precedence in matrix products. With
+`t <- function(a) a`, the left operand of `t(x) %*% b` is `x`.
+
 `%*%`, `crossprod()`, `tcrossprod()`, `solve()`, and the triangular
 solvers check conformability like R does. Dimensions known at compile
 time are checked at compile time; unknown dimensions are checked at run

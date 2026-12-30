@@ -55,14 +55,17 @@ builtin_facts <- local({
 
 # The same precedence as dispatch. A local function named abs, for example,
 # has none of the properties of the builtin.
+is_builtin_call <- function(e, ops, scope) {
+  is.call(e) &&
+    is.symbol(e[[1L]]) &&
+    as.character(e[[1L]]) %in% ops &&
+    is.null(resolve_local_closure(e[[1L]], scope))
+}
+
 builtin_call_facts <- function(e, scope) {
-  if (!is.call(e) || !is.symbol(e[[1L]])) {
-    return(NULL)
+  if (is_builtin_call(e, names(builtin_facts), scope)) {
+    builtin_facts[[as.character(e[[1L]])]]
   }
-  if (!is.null(resolve_local_closure(e[[1L]], scope))) {
-    return(NULL)
-  }
-  builtin_facts[[as.character(e[[1L]])]]
 }
 
 # Check each call when lowering reaches it. An earlier operand can emit

@@ -950,3 +950,13 @@ test_that("symbolic BLAS outputs preserve alias and deferred-shape behavior", {
   expect_identical(x, saved)
   expect_quick_equal(deferred, matrix(as.double(1:6), 2, 3))
 })
+
+test_that("matrix multiplication resolves a local t before selecting a transpose", {
+  fn <- function(x, b) {
+    declare(type(x = double(2, 2)), type(b = double(2)))
+    t <- function(a) a
+    t(x) %*% b
+  }
+  expect_translation_snapshots(fn)
+  expect_quick_identical(fn, list(matrix(c(1, 2, 3, 4), 2), c(1, 0)))
+})
