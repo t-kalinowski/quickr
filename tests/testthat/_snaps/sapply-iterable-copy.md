@@ -1068,7 +1068,7 @@
         block
           real(c_double), allocatable :: btmp1_(:)
       
-          allocate(btmp1_(x__len_))
+          allocate(btmp1_(size(x, 1, kind=c_ptrdiff_t)))
           call seq_along(x, btmp1_)
           if (quickr_err_msg(1) /= c_null_char) return
           tmp1_ = btmp1_

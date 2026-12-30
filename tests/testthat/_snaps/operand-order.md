@@ -330,7 +330,7 @@
           real(c_double), allocatable :: btmp1_(:)
           real(c_double) :: btmp2_
       
-          allocate(btmp1_(x__len_))
+          allocate(btmp1_(size(x, 1, kind=c_ptrdiff_t)))
           call twice(x, btmp1_)
           if (quickr_err_msg(1) /= c_null_char) return
           if (size(btmp1_, kind=c_ptrdiff_t) /= size(y, kind=c_ptrdiff_t)) then
@@ -1247,7 +1247,7 @@
           real(c_double), allocatable :: btmp4_(:)
       
           allocate(btmp2_(x__len_))
-          allocate(btmp3_(x__len_))
+          allocate(btmp3_(size(x, 1, kind=c_ptrdiff_t)))
           allocate(btmp4_(x__len_))
           btmp2_ = x
           call first(btmp1_)
