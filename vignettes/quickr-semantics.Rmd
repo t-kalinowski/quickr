@@ -780,6 +780,9 @@ to already be logical and errors otherwise.
 
 `any()` and `all()` likewise require logical operands instead of coercing numeric inputs as R does.
 
+Both functions accept a reversed logical input. For example,
+`any(rev(x))` and `any(x)` agree, including when `x` is empty.
+
 Parentheses preserve the logical value of an input. For example, `!(x)` and
 `!x` give the same result for a logical `x`.
 
